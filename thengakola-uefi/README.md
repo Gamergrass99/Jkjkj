@@ -1,6 +1,6 @@
 # Thengakola UEFI splash
 
-Thengakola is an x86-64 UEFI application that starts from `EFI/BOOT/BOOTX64.EFI` on a removable drive. It clears the screen, shows a PNG, types a configurable message, and waits for Space to request a warm restart. Esc returns control to firmware.
+Thengakola is an x86-64 UEFI application that starts from `EFI/BOOT/BOOTX64.EFI` on a removable drive. It fades and slides a PNG from the upper-left corner into place over 1.5 seconds, types a configurable message below it, and holds the completed splash for 3 seconds before requesting a warm restart. Esc returns control to firmware.
 
 See [the USB guide](THENGAKOLA_USB/README.txt) for preparing a FAT32 EFI System Partition, installing the bundle, choosing it from the one-time boot menu, and changing the image and timing. The included EFI application is unsigned. See [Secure Boot signing](SECURE-BOOT.md) to sign it with a certificate trusted by your firmware.
 
@@ -27,7 +27,7 @@ On Windows, build using an x86-64 Debian or Ubuntu WSL distribution. Hosts witho
 - GNU-EFI's x86-64 entry point and relocation support load the freestanding C application. GCC compiles firmware protocol calls using the Microsoft x64 calling convention, and GNU objcopy emits a PE32+ EFI application.
 - The UEFI Loaded Image and Simple File System protocols open the image and settings on the partition that launched the app. The app uses Graphics Output Protocol to draw its background, image, and text.
 - The configuration parser validates timing, colors, relative image paths, and text. The bundled PNG decoder is compiled in PNG-only mode and uses pool allocation supplied by firmware. The PNG and font are used locally.
-- The app can return to firmware or request a warm restart through UEFI runtime services, in response to the keyboard. It uses UEFI file read operations and does not alter persistent boot settings.
+- The app requests an automatic warm restart through UEFI runtime services after the splash sequence. It uses UEFI file read operations and leaves persistent boot settings untouched.
 
 Licenses for GNU-EFI, the font, and the PNG decoder are in `licenses/`. The font data is checked into `src/font.h`; rebuilding it is optional. `tools/generate-font.py` requires Python, Pillow, and Inter font files.
 
@@ -43,7 +43,7 @@ These targets also require Python 3. `verify` checks the EFI executable and PNG 
 
 ## Boot in a VM
 
-Use x86-64 QEMU, OVMF firmware, and mtools to construct and boot a disposable virtual USB drive. On Debian or Ubuntu, the packages are `qemu-system-x86`, `ovmf`, and `mtools`. The test script boots the original configuration with reboot disabled at the VM level, captures the splash, verifies it waits, sends Space, and checks for a guest reset.
+Use x86-64 QEMU, OVMF firmware, and mtools to construct and boot a disposable virtual USB drive. On Debian or Ubuntu, the packages are `qemu-system-x86`, `ovmf`, and `mtools`. The test script boots the supplied configuration, captures the image and text animation, and verifies that the guest requests a reset after holding the completed splash.
 
 ```sh
 python3 tools/test-qemu.py --screenshot release/boot-preview.png

@@ -3,9 +3,11 @@ THENGAKOLA USB
 
 Thengakola is a standalone splash application for x86-64 UEFI firmware. It
 shows your PNG and types a message across the screen. With the supplied
-settings, the screen starts black, the app waits half a second, then types
-“This is thengakola....” one character every quarter second. The completed
-splash waits for you to press Space before requesting a warm restart.
+settings, the screen starts black and holds for half a second. The image
+then fades and slides from the upper-left corner into place over 1.5
+seconds. The app types “This is thengakola....” below it, one character
+every quarter second. It holds the completed splash for 3 seconds and
+then automatically requests a warm restart.
 
 The application reads its image and settings from the same USB partition
 that launched it. The firmware controls which device starts after it exits
@@ -123,7 +125,7 @@ START THE SPLASH
    screen or documentation identifies its key, often F12, Esc, or F11.
 2. Select the USB entry marked UEFI. The app displays the splash and
    runs the animation right away.
-3. When the prompt appears, press Space to restart.
+3. The app requests a warm restart automatically after the splash.
 4. The one-time selection normally expires on restart and the regular
    internal boot entry resumes. If the USB starts again, remove it once
    the splash has displayed, or use the boot menu to choose the internal

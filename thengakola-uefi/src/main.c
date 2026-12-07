@@ -11,6 +11,11 @@
 #define BLT_ROWS 12u
 #define GLYPH_LIMIT 320u
 #define DISPLAY_LIMIT 16384u
+#define PICTURE_DURATION_MS 1500u
+#define PICTURE_TICK_MS 10u
+#define PICTURE_FPS 60u
+#define CLOCK_SAMPLE_MS 20u
+#define RESTART_DELAY_MS 3000u
 
 typedef EFI_GRAPHICS_OUTPUT_BLT_PIXEL Pixel;
 
@@ -342,7 +347,8 @@ static Pixel picture_pixel(const uint8_t *rgba, unsigned width, unsigned height,
     return (Pixel){ .Red = color[0], .Green = color[1], .Blue = color[2], .Reserved = 0 };
 }
 
-static bool draw_picture(const Display *display, Rectangle area, uint8_t *rgba,
+/* Draw the final image in strips if firmware cannot allocate the animation buffers. */
+static bool draw_picture(const Display *display, Rectangle area, const uint8_t *rgba,
                          unsigned width, unsigned height)
 {
     Pixel *strip = splash_alloc((size_t)area.width * BLT_ROWS * sizeof(Pixel));
@@ -350,7 +356,6 @@ static bool draw_picture(const Display *display, Rectangle area, uint8_t *rgba,
     bool success = strip != NULL && samples != NULL;
     EFI_GRAPHICS_OUTPUT_PROTOCOL *gop = display->graphics;
     if (success) {
-        flatten_picture(rgba, width, height, display->background);
         for (unsigned x = 0; x < area.width; ++x)
             samples[x] = sample_point(x, area.width, width);
 
@@ -372,6 +377,148 @@ static bool draw_picture(const Display *display, Rectangle area, uint8_t *rgba,
     splash_free(samples);
     splash_free(strip);
     return success;
+}
+
+static uint64_t picture_progress(unsigned elapsed)
+{
+    /* Cubic ease-out with an exact integer endpoint. */
+    uint64_t remaining = PICTURE_DURATION_MS - elapsed;
+    return (uint64_t)PICTURE_DURATION_MS * PICTURE_DURATION_MS * PICTURE_DURATION_MS
+        - remaining * remaining * remaining;
+}
+
+static EFI_STATUS picture_frame(const Display *display, Pixel *frame, const Pixel *picture,
+                                Rectangle previous, Rectangle current, unsigned opacity)
+{
+    /* Only the union of the last and current footprints needs updating. */
+    unsigned x = smaller(previous.x, current.x);
+    unsigned y = smaller(previous.y, current.y);
+    unsigned width = larger(previous.x, current.x) + current.width - x;
+    unsigned height = larger(previous.y, current.y) + current.height - y;
+    Pixel background = display->background;
+    for (size_t index = 0; index < (size_t)width * height; ++index)
+        frame[index] = background;
+
+    for (unsigned row = 0; row < current.height; ++row) {
+        Pixel *destination = frame + (size_t)(current.y - y + row) * width + current.x - x;
+        if (opacity == 255) {
+            boot->CopyMem(destination, (void *)picture, current.width * sizeof(Pixel));
+        } else {
+            for (unsigned column = 0; column < current.width; ++column) {
+                Pixel pixel = picture[column];
+                destination[column] = (Pixel){
+                    .Red = blend(pixel.Red, background.Red, opacity),
+                    .Green = blend(pixel.Green, background.Green, opacity),
+                    .Blue = blend(pixel.Blue, background.Blue, opacity),
+                    .Reserved = 0,
+                };
+            }
+        }
+        picture += current.width;
+    }
+
+    EFI_GRAPHICS_OUTPUT_PROTOCOL *gop = display->graphics;
+    return gop->Blt(gop, frame, EfiBltBufferToVideo, 0, 0, x, y, width, height, 0);
+}
+
+static EFI_STATUS animate_picture(const Display *display, Rectangle area, uint8_t *rgba,
+                                  unsigned width, unsigned height)
+{
+    if (!width || !height || !area.width || !area.height
+        || area.width > display->width || area.height > display->height
+        || area.x > display->width - area.width || area.y > display->height - area.height)
+        return EFI_INVALID_PARAMETER;
+
+    flatten_picture(rgba, width, height, display->background);
+    EFI_EVENT tick = NULL;
+    EFI_EVENT deadline = display->delay_event;
+    Pixel *picture = NULL;
+    Pixel *frame = NULL;
+    unsigned *samples = NULL;
+    EFI_STATUS result;
+    bool show_still = true;
+
+    if (deadline == NULL
+        || EFI_ERROR(boot->CreateEvent(EVT_TIMER, TPL_APPLICATION, NULL, NULL, &tick)))
+        goto cleanup;
+
+    picture = splash_alloc((size_t)area.width * area.height * sizeof(Pixel));
+    frame = splash_alloc((size_t)(area.x + area.width) * (area.y + area.height) * sizeof(Pixel));
+    samples = splash_alloc((size_t)area.width * sizeof(unsigned));
+    if (picture == NULL || frame == NULL || samples == NULL)
+        goto cleanup;
+
+    /* Scale once and retain the PNG's transparency against the solid background. */
+    for (unsigned x = 0; x < area.width; ++x)
+        samples[x] = sample_point(x, area.width, width);
+    for (unsigned y = 0; y < area.height; ++y) {
+        unsigned source_y = sample_point(y, area.height, height);
+        for (unsigned x = 0; x < area.width; ++x)
+            picture[(size_t)y * area.width + x] =
+                picture_pixel(rgba, width, height, samples[x], source_y);
+    }
+
+    /* Firmware timer events can coalesce while GOP is busy. Use the x64 counter
+       calibrated against UEFI Stall for progress, and a UEFI timer for the deadline. */
+    uint64_t calibration_start = __builtin_ia32_rdtsc();
+    EFI_STATUS calibration_status = boot->Stall(CLOCK_SAMPLE_MS * 1000u);
+    uint64_t start = __builtin_ia32_rdtsc();
+    uint64_t calibration = !EFI_ERROR(calibration_status) && start > calibration_start
+        ? start - calibration_start : 0;
+    if (EFI_ERROR(boot->SetTimer(deadline, TimerRelative, PICTURE_DURATION_MS * 10000ULL))
+        || EFI_ERROR(boot->SetTimer(tick, TimerPeriodic, PICTURE_TICK_MS * 10000ULL)))
+        goto cleanup;
+
+    show_still = false;
+    Rectangle previous = { 0, 0, area.width, area.height };
+    const uint64_t full = picture_progress(PICTURE_DURATION_MS);
+    EFI_EVENT events[] = { deadline, tick };
+    unsigned elapsed = 0;
+    unsigned last_frame = 0;
+    for (;;) {
+        UINTN index;
+        result = boot->WaitForEvent(2, events, &index);
+        if (EFI_ERROR(result) || index == 0)
+            break;
+        if (escape_pressed(display->system->ConIn)) {
+            result = EFI_ABORTED;
+            break;
+        }
+        uint64_t now = __builtin_ia32_rdtsc();
+        uint64_t measured = calibration && now >= start
+            ? (now - start) * CLOCK_SAMPLE_MS / calibration : elapsed + PICTURE_TICK_MS;
+        if (measured > elapsed)
+            elapsed = measured < PICTURE_DURATION_MS ? (unsigned)measured : PICTURE_DURATION_MS;
+        unsigned next_frame = elapsed * PICTURE_FPS / 1000;
+        if (next_frame == last_frame)
+            continue;
+        last_frame = next_frame;
+        uint64_t progress = picture_progress(elapsed);
+        Rectangle current = {
+            (unsigned)((area.x * progress + full / 2) / full),
+            (unsigned)((area.y * progress + full / 2) / full),
+            area.width, area.height
+        };
+        unsigned opacity = (unsigned)((255 * progress + full / 2) / full);
+        result = picture_frame(display, frame, picture, previous, current, opacity);
+        if (EFI_ERROR(result))
+            break;
+        previous = current;
+    }
+    if (!EFI_ERROR(result))
+        result = picture_frame(display, frame, picture, previous, area, 255);
+
+cleanup:
+    if (deadline != NULL)
+        boot->SetTimer(deadline, TimerCancel, 0);
+    if (tick != NULL)
+        boot->CloseEvent(tick);
+    splash_free(samples);
+    splash_free(frame);
+    splash_free(picture);
+    if (show_still)
+        result = draw_picture(display, area, rgba, width, height) ? EFI_SUCCESS : EFI_DEVICE_ERROR;
+    return result;
 }
 
 static unsigned glyph_opacity(const Glyph *glyph, unsigned x, unsigned y)
@@ -463,34 +610,6 @@ static bool render_text(const Display *display, const char *text, uint32_t inter
     return complete;
 }
 
-static bool wait_for_restart(const Display *display)
-{
-    static const char hint[] = "Press Space to restart";
-    EFI_SIMPLE_TEXT_IN_PROTOCOL *input = display->system->ConIn;
-    if (input == NULL || input->WaitForKey == NULL)
-        return false;
-
-    TextLayout layout;
-    unsigned em = larger(8, smaller(48, display->height * 22 / 1080));
-    layout_text(hint, display->width * 90 / 100, em, &layout);
-    unsigned y = display->height - layout.height - display->height / 25;
-    render_text(display, hint, 0, &layout, y);
-
-    /* The boot manager's temporary watchdog must not expire while waiting for input. */
-    boot->SetWatchdogTimer(0, 0, 0, NULL);
-    UINTN index;
-    while (!EFI_ERROR(boot->WaitForEvent(1, &input->WaitForKey, &index))) {
-        EFI_INPUT_KEY key;
-        if (EFI_ERROR(input->ReadKeyStroke(input, &key)))
-            continue;
-        if (key.ScanCode == ESCAPE_SCAN)
-            return false;
-        if (key.UnicodeChar == L' ')
-            return true;
-    }
-    return false;
-}
-
 EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *system_table)
 {
     if (system_table == NULL || system_table->BootServices == NULL)
@@ -554,17 +673,24 @@ EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *system_table)
         unsigned gap = text_layout.count ? larger(8, display.height * 34 / 1080) : 0;
         Rectangle area = fit_picture(&display, width, height, text_layout.height + gap);
         area.y = (display.height - area.height - gap - text_layout.height) / 2;
-        if (draw_picture(&display, area, rgba, width, height))
-            text_y = area.y + area.height + gap;
-        else
-            fill_background(&display);
+        EFI_STATUS picture_status = animate_picture(&display, area, rgba, width, height);
         splash_free(rgba);
+        if (picture_status == EFI_ABORTED)
+            goto done;
+        if (!EFI_ERROR(picture_status)) {
+            text_y = area.y + area.height + gap;
+        } else {
+            result = fill_background(&display);
+            if (EFI_ERROR(result))
+                goto done;
+        }
     }
     if (!render_text(&display, config.text, config.character_delay_ms, &text_layout, text_y)
-        || !wait_for_restart(&display))
+        || !delay(&display, RESTART_DELAY_MS))
         goto done;
 
-    if (system_table->RuntimeServices != NULL) {
+    result = EFI_UNSUPPORTED;
+    if (system_table->RuntimeServices != NULL && system_table->RuntimeServices->ResetSystem != NULL) {
         if (display.delay_event != NULL) {
             boot->CloseEvent(display.delay_event);
             display.delay_event = NULL;
