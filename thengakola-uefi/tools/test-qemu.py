@@ -121,6 +121,16 @@ def has_color(frame):
     return colorful >= 60
 
 
+def region_signature(frame, top, bottom):
+    width, height, pixels = frame
+    signature = 0
+    for y in range(height * top // 100, height * bottom // 100, 2):
+        start = (y * width + width // 8) * 3
+        end = (y * width + width * 7 // 8) * 3
+        signature = binascii.crc32(pixels[start:end], signature)
+    return signature
+
+
 def write_png(path, frame):
     width, height, pixels = frame
     stride = width * 3
@@ -155,38 +165,48 @@ def run(args, directory):
             monitor = Monitor(monitor_path, process)
             until = time.monotonic() + args.timeout
             latest = None
-            colored_frames = set()
-            ready_at = None
-            space_sent = False
+            entrance_frames = set()
+            message_frames = set()
+            first_visible = None
+            last_change = None
+            last_signature = None
             while time.monotonic() < until:
                 monitor.call("screendump", filename=str(screenshot))
-                frame = rgb_frame(screenshot)
-                if has_color(frame):
-                    latest = frame
-                    colored_frames.add(binascii.crc32(frame[2]))
+                now = time.monotonic()
                 resets = [event for event in monitor.events if event.get("data", {}).get("reason") == "guest-reset"]
                 if resets:
-                    if not space_sent:
-                        raise RuntimeError("Guest reset before Space")
-                    if latest is None or len(colored_frames) < 2:
-                        raise RuntimeError("Guest requested reset before drawing its splash animation")
+                    if latest is None or len(entrance_frames) < 3:
+                        raise RuntimeError("Guest reset before showing a changing splash entrance")
+                    if len(message_frames) < 3:
+                        raise RuntimeError("Guest reset before showing a changing message")
+                    # Polling observes changes after they happen. Leave margin for screendump latency.
+                    hold = now - last_change
+                    if hold < 2.5:
+                        raise RuntimeError(f"Guest reset after only {hold:.2f}s of the final screen")
                     write_png(args.screenshot, latest)
-                    print(f"Verified GPT/FAT32 USB boot, {len(colored_frames)} splash frames, and reset only after Space.")
+                    print(f"Verified GPT/FAT32 USB boot, {len(entrance_frames)} entrance frames, "
+                          f"{len(message_frames)} message frames, {hold:.2f}s final hold, "
+                          "and automatic guest reset without keyboard input.")
                     print(f"Screenshot saved to {args.screenshot}")
                     return
-                if not space_sent and has_color(frame):
-                    width, height, pixels = frame
-                    hint = pixels[width * (height * 91 // 100) * 3:]
-                    if ready_at is None and b"\xff\xff\xff" in hint:
-                        ready_at = time.monotonic()
-                        monitor.call("human-monitor-command", **{"command-line": "sendkey ret"})
-                    if ready_at is not None and time.monotonic() - ready_at >= 4:
-                        monitor.call("human-monitor-command", **{"command-line": "sendkey spc"})
-                        space_sent = True
-                time.sleep(0.55)
+                frame = rgb_frame(screenshot)
+                if has_color(frame):
+                    if first_visible is None:
+                        first_visible = now
+                    elapsed = now - first_visible
+                    if elapsed < 1.3:
+                        entrance_frames.add(region_signature(frame, 15, 65))
+                    if elapsed >= 1.5:
+                        message_frames.add(region_signature(frame, 66, 90))
+                    signature = binascii.crc32(frame[2])
+                    if signature != last_signature:
+                        last_signature = signature
+                        last_change = now
+                    latest = frame
+                time.sleep(0.12)
             if latest:
                 write_png(args.screenshot, latest)
-            raise RuntimeError("The Space prompt or resulting reset was not observed within the timeout")
+            raise RuntimeError("The automatic guest reset was not observed within the timeout")
         except (OSError, ValueError, RuntimeError) as error:
             log.seek(0)
             raise RuntimeError(f"{error}\n{log.read().decode(errors='replace')}") from error
