@@ -14,6 +14,7 @@
 #define PICTURE_DURATION_MS 1500u
 #define PICTURE_TICK_MS 10u
 #define PICTURE_FPS 60u
+#define CLOCK_SAMPLE_MS 20u
 #define RESTART_DELAY_MS 3000u
 
 typedef EFI_GRAPHICS_OUTPUT_BLT_PIXEL Pixel;
@@ -457,6 +458,13 @@ static EFI_STATUS animate_picture(const Display *display, Rectangle area, uint8_
                 picture_pixel(rgba, width, height, samples[x], source_y);
     }
 
+    /* Firmware timer events can coalesce while GOP is busy. Use the x64 counter
+       calibrated against UEFI Stall for progress, and a UEFI timer for the deadline. */
+    uint64_t calibration_start = __builtin_ia32_rdtsc();
+    EFI_STATUS calibration_status = boot->Stall(CLOCK_SAMPLE_MS * 1000u);
+    uint64_t start = __builtin_ia32_rdtsc();
+    uint64_t calibration = !EFI_ERROR(calibration_status) && start > calibration_start
+        ? start - calibration_start : 0;
     if (EFI_ERROR(boot->SetTimer(deadline, TimerRelative, PICTURE_DURATION_MS * 10000ULL))
         || EFI_ERROR(boot->SetTimer(tick, TimerPeriodic, PICTURE_TICK_MS * 10000ULL)))
         goto cleanup;
@@ -476,7 +484,11 @@ static EFI_STATUS animate_picture(const Display *display, Rectangle area, uint8_
             result = EFI_ABORTED;
             break;
         }
-        elapsed = smaller(PICTURE_DURATION_MS, elapsed + PICTURE_TICK_MS);
+        uint64_t now = __builtin_ia32_rdtsc();
+        uint64_t measured = calibration && now >= start
+            ? (now - start) * CLOCK_SAMPLE_MS / calibration : elapsed + PICTURE_TICK_MS;
+        if (measured > elapsed)
+            elapsed = measured < PICTURE_DURATION_MS ? (unsigned)measured : PICTURE_DURATION_MS;
         unsigned next_frame = elapsed * PICTURE_FPS / 1000;
         if (next_frame == last_frame)
             continue;

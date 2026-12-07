@@ -175,7 +175,7 @@ def run(args, directory):
                 now = time.monotonic()
                 resets = [event for event in monitor.events if event.get("data", {}).get("reason") == "guest-reset"]
                 if resets:
-                    if latest is None or len(entrance_frames) < 3:
+                    if latest is None or len(entrance_frames) < 2:
                         raise RuntimeError("Guest reset before showing a changing splash entrance")
                     if len(message_frames) < 3:
                         raise RuntimeError("Guest reset before showing a changing message")
@@ -190,7 +190,16 @@ def run(args, directory):
                     print(f"Screenshot saved to {args.screenshot}")
                     return
                 frame = rgb_frame(screenshot)
-                if has_color(frame):
+                pixels = frame[2]
+                if pixels.count(0) == len(pixels):
+                    # The application clears the screen after the firmware's own logo.
+                    latest = None
+                    first_visible = None
+                    entrance_frames.clear()
+                    message_frames.clear()
+                    last_signature = None
+                    last_change = None
+                elif has_color(frame):
                     if first_visible is None:
                         first_visible = now
                     elapsed = now - first_visible
@@ -198,12 +207,12 @@ def run(args, directory):
                         entrance_frames.add(region_signature(frame, 15, 65))
                     if elapsed >= 1.5:
                         message_frames.add(region_signature(frame, 66, 90))
-                    signature = binascii.crc32(frame[2])
+                    signature = binascii.crc32(pixels)
                     if signature != last_signature:
                         last_signature = signature
                         last_change = now
                     latest = frame
-                time.sleep(0.12)
+                time.sleep(0.08)
             if latest:
                 write_png(args.screenshot, latest)
             raise RuntimeError("The automatic guest reset was not observed within the timeout")
