@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.text.InputType
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
@@ -73,10 +74,21 @@ class MainActivity : Activity() {
         label("Point the back of your phone toward the game screen and tap Recenter.")
         address = field("Receiver IPv4 address", settings.getString("address", "") ?: "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         port = field("UDP port", settings.getString("port", "4210") ?: "4210", InputType.TYPE_CLASS_NUMBER)
-        setup = button("Receiver setup")
+        address.visibility = View.GONE
+        port.visibility = View.GONE
+        setup = button("Find receiver")
         setup.setOnClickListener {
-            val endpoint = receiverEndpoint() ?: return@setOnClickListener
-            showWirelessSetup(endpoint.first.hostAddress!!, endpoint.second)
+            showWirelessSetup(address.text.toString(), port.text.toString().toIntOrNull() ?: 4210) { host, udp ->
+                address.setText(host)
+                port.setText(udp.toString())
+                settings.edit().putString("address", host).putString("port", udp.toString()).apply()
+                status.text = "Receiver ready. Tap Start."
+            }
+        }
+        button("Gameplay connection settings").setOnClickListener {
+            val visibility = if (address.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            address.visibility = visibility
+            port.visibility = visibility
         }
         connect = button("Start")
         status = label("Stopped")
@@ -142,11 +154,13 @@ class MainActivity : Activity() {
         val parts = host.split('.')
         val octets = parts.map { it.toIntOrNull() }
         if (octets.size != 4 || octets.any { it == null || it !in 0..255 }) {
-            address.error = "Enter the Receiver IPv4 address"
+            address.visibility = View.VISIBLE
+            address.error = "Enter the receiver’s IPv4 address"
             return null
         }
         val targetPort = port.text.toString().trim().toIntOrNull()
         if (targetPort == null || targetPort !in 1..65535) {
+            port.visibility = View.VISIBLE
             port.error = "Enter a port from 1 to 65535"
             return null
         }
@@ -156,6 +170,10 @@ class MainActivity : Activity() {
     }
 
     private fun start() {
+        if (address.text.isBlank()) {
+            setup.performClick()
+            return
+        }
         val (target, targetPort) = receiverEndpoint() ?: return
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(address.windowToken, 0)
         val scale = gain(sensitivity.progress)
