@@ -48,7 +48,11 @@ jobs:
           npm ci --omit=dev --prefix openwii
       - name: Build and verify APK
         run: |
-          gradle -p openwii/android :app:assembleRelease "-PnodeDistribution=$RUNNER_TEMP/node-mobile"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/openwii.keystore" -storepass android -keypass android \
+            -alias androiddebugkey -dname 'CN=OpenWii Android' -keyalg RSA -keysize 2048 -validity 10000
+          gradle -p openwii/android :app:assembleRelease --stacktrace --max-workers=2 \
+            '-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8' \
+            "-PopenWiiKeystore=$RUNNER_TEMP/openwii.keystore" "-PnodeDistribution=$RUNNER_TEMP/node-mobile"
           cp openwii/android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/OpenWii-Android.apk"
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$RUNNER_TEMP/OpenWii-Android.apk"
       - name: Publish the draft release
