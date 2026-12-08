@@ -20,12 +20,14 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import java.net.InetAddress
+import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
     private val thread = HandlerThread("motion-sender")
     private lateinit var worker: Handler
     private lateinit var stream: MotionStream
     private lateinit var status: TextView
+    private lateinit var setup: Button
     private lateinit var connect: Button
     private lateinit var address: EditText
     private lateinit var port: EditText
@@ -68,15 +70,21 @@ class MainActivity : Activity() {
         }
 
         label("Motion Touch").textSize = 26f
-        label("Point the back of your phone toward the TV and tap Recenter.")
-        address = field("Fire TV IPv4 address", settings.getString("address", "") ?: "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        label("Point the back of your phone toward the game screen and tap Recenter.")
+        address = field("Receiver IPv4 address", settings.getString("address", "") ?: "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         port = field("UDP port", settings.getString("port", "4210") ?: "4210", InputType.TYPE_CLASS_NUMBER)
+        setup = button("Receiver setup")
+        setup.setOnClickListener {
+            val endpoint = receiverEndpoint() ?: return@setOnClickListener
+            showWirelessSetup(endpoint.first.hostAddress!!, endpoint.second)
+        }
         connect = button("Start")
         status = label("Stopped")
-        label("Sensitivity")
+        val sensitivityLabel = label("Sensitivity")
         sensitivity = SeekBar(this).apply {
             max = 150
             progress = settings.getInt("sensitivity", 50)
+            sensitivityLabel.text = sensitivityText(progress)
             content.addView(this)
         }
         automatic = Switch(this).apply {
@@ -95,6 +103,7 @@ class MainActivity : Activity() {
         }
         sensitivity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
+                sensitivityLabel.text = sensitivityText(value)
                 worker.post { stream.setGain(gain(value)) }
             }
 
@@ -126,21 +135,28 @@ class MainActivity : Activity() {
 
     private fun gain(progress: Int) = 0.35f + progress * 0.013f
 
-    private fun start() {
+    private fun sensitivityText(progress: Int) = "Sensitivity · ${(gain(progress) * 100).roundToInt()}%"
+
+    private fun receiverEndpoint(): Pair<InetAddress, Int>? {
         val host = address.text.toString().trim()
         val parts = host.split('.')
         val octets = parts.map { it.toIntOrNull() }
         if (octets.size != 4 || octets.any { it == null || it !in 0..255 }) {
-            address.error = "Enter the Fire TV IPv4 address"
-            return
+            address.error = "Enter the Receiver IPv4 address"
+            return null
         }
         val targetPort = port.text.toString().trim().toIntOrNull()
         if (targetPort == null || targetPort !in 1..65535) {
             port.error = "Enter a port from 1 to 65535"
-            return
+            return null
         }
         val target = InetAddress.getByAddress(ByteArray(4) { octets[it]!!.toByte() })
         settings.edit().putString("address", host).putString("port", targetPort.toString()).apply()
+        return target to targetPort
+    }
+
+    private fun start() {
+        val (target, targetPort) = receiverEndpoint() ?: return
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(address.windowToken, 0)
         val scale = gain(sensitivity.progress)
         val auto = automatic.isChecked
@@ -170,6 +186,7 @@ class MainActivity : Activity() {
         connect.text = if (connected) "Stop" else "Start"
         address.isEnabled = !connected
         port.isEnabled = !connected
+        setup.isEnabled = !connected
         recenter.isEnabled = connected
         hold.isEnabled = connected && !automatic.isChecked
     }
