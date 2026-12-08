@@ -68,15 +68,7 @@ tasks.register('restoreStadium') {
     }
 }
 
-def n64Data = layout.buildDirectory.dir('n64-data')
-tasks.register('fetchN64Runtime', Exec) {
-    inputs.file(rootProject.file('fetch-n64.sh'))
-    outputs.dir(n64Data)
-    commandLine 'bash', rootProject.file('fetch-n64.sh'), n64Data.get().asFile
-}
 tasks.register('packOpenWii', Zip) {
-    dependsOn 'fetchN64Runtime'
-    from(n64Data) { into 'games/n64/data' }
     dependsOn 'restoreStadium'
     from(stadium) { into 'assets/mario-kart' }
     archiveFileName = 'openwii.zip'
