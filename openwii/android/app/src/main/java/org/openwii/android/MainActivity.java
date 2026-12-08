@@ -2,6 +2,8 @@ package org.openwii.android;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
+import android.content.ActivityNotFoundException;
 import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
@@ -20,6 +22,8 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
+import android.webkit.WebChromeClient;
+import android.webkit.ValueCallback;
 import android.webkit.WebViewClient;
 import android.widget.TextView;
 
@@ -50,6 +54,8 @@ public final class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private WebView web;
     private TextView status;
+    private static final int PICK_ROM = 64;
+    private ValueCallback<Uri[]> romPicker;
 
     private static native int startNode(String script, String stateDir);
 
@@ -212,7 +218,7 @@ public final class MainActivity extends Activity {
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowFileAccess(false);
-        web.getSettings().setAllowContentAccess(false);
+        web.getSettings().setAllowContentAccess(true); // Required for user-selected document URIs.
         web.getSettings().setMediaPlaybackRequiresUserGesture(false);
         web.getSettings().setUserAgentString(web.getSettings().getUserAgentString() + " OpenWiiAndroid");
         web.setWebViewClient(new WebViewClient() {
@@ -223,9 +229,48 @@ public final class MainActivity extends Activity {
                         || uri.getPort() != Uri.parse(origin).getPort();
             }
         });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                             FileChooserParams params) {
+                Uri page = Uri.parse(view.getUrl() == null ? "" : view.getUrl());
+                if (!"http".equals(page.getScheme()) || !"127.0.0.1".equals(page.getHost())
+                        || page.getPort() != Uri.parse(origin).getPort()
+                        || !page.getPath().startsWith("/games/n64/")) {
+                    callback.onReceiveValue(null);
+                    return true;
+                }
+                if (romPicker != null) romPicker.onReceiveValue(null);
+                romPicker = callback;
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try {
+                    startActivityForResult(intent, PICK_ROM);
+                } catch (ActivityNotFoundException e) {
+                    romPicker = null;
+                    callback.onReceiveValue(null);
+                    android.widget.Toast.makeText(MainActivity.this,
+                        "No document picker installed", android.widget.Toast.LENGTH_LONG).show();
+                }
+                return true;
+            }
+        });
         setContentView(web);
         web.requestFocus();
         web.loadUrl(origin + "/");
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_ROM || romPicker == null) return;
+        ValueCallback<Uri[]> callback = romPicker;
+        romPicker = null;
+        Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+        callback.onReceiveValue(uri != null && "content".equals(uri.getScheme())
+                ? new Uri[]{uri} : null);
     }
 
     @Override
@@ -258,6 +303,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         ui.removeCallbacksAndMessages(null);
+        if (romPicker != null) { romPicker.onReceiveValue(null); romPicker = null; }
         if (web != null) web.destroy();
         super.onDestroy();
     }
