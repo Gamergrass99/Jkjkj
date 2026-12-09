@@ -56,8 +56,24 @@ function recenter(player) {
 function recenterAll() { players.forEach(recenter); }
 $('center').onclick = recenterAll;
 $('grip').onchange = recenterAll;
+const sensitivity = $('sensitivity');
+const sensitivityValue = $('sensitivity-value');
+const sensitivityKey = 'openwii.n64.tiltSensitivity';
+function renderSensitivity() {
+  sensitivityValue.textContent = sensitivity.value + '%';
+}
+try {
+  const saved = Number(localStorage.getItem(sensitivityKey));
+  if (saved >= Number(sensitivity.min) && saved <= Number(sensitivity.max)) sensitivity.value = saved;
+} catch { /* Storage may be disabled. */ }
+renderSensitivity();
+sensitivity.addEventListener('input', () => {
+  renderSensitivity();
+  try { localStorage.setItem(sensitivityKey, sensitivity.value); } catch { /* Optional preference. */ }
+});
+
 $('change').onclick = () => location.reload();
-function profile() { remote.feedback({ type: 'controller-profile', profile: 'wheel' }); }
+function profile() { remote.feedback({ type: 'controller-profile', profile: 'n64' }); }
 profile();
 const lease = setInterval(profile, 1000);
 
@@ -86,7 +102,7 @@ function frame(now) {
     const live = !document.hidden && now - player.last < 500;
     if (live) connected.push('P' + (slot + 1));
     const pair = live && motion && player.neutral
-      ? stick(player.axes, player.neutral, landscape) : [0, 0];
+      ? stick(player.axes, player.neutral, landscape, sensitivity.valueAsNumber / 100) : [0, 0];
     for (const [id, value] of Object.entries(analogInputs(...pair))) send(slot, Number(id), value);
     const buttonsLive = !document.hidden && now - player.lastButtons < 650;
     for (const [name, id] of Object.entries(BUTTONS)) {

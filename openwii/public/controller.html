@@ -263,6 +263,11 @@ body.wheel-mode::before {content:'';position:fixed;inset:0;background:#10141c;po
 .wheel-mode #btn-1::after {content:'BRAKE';}
 .wheel-mode #btn-2::after {content:'GAS / OK';white-space:nowrap;}
 .wheel-mode .dp.r::before {content:'ITEM';position:absolute;left:calc(100% + 6px);top:50%;transform:translateY(-50%);font:700 10px system-ui;color:#526c82;}
+.n64-mode #btn-b,.n64-mode #btn-plus {position:relative;}
+.n64-mode #btn-b::after,.n64-mode #btn-plus::after {position:absolute;left:calc(100% + 7px);top:50%;transform:translateY(-50%);font:700 10px system-ui;color:#526c82;white-space:nowrap;}
+.n64-mode #btn-b::after {content:'ITEM';}
+.n64-mode #btn-plus::after {content:'START';}
+.n64-mode .dp.r::before {content:none;}
 </style>
 </head>
 <body>

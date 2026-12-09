@@ -33,6 +33,7 @@ const els = {
 let enabledAt = 0;   // when the user granted sensor permission
 let gameConnected = false;
 let wheelMode = false;
+let n64Mode = false;
 let wheelModeUntil = 0;
 const heldButtons = {};
 const heldPointers = new Map();
@@ -480,7 +481,12 @@ window.addEventListener('resize', layoutWheelRemote);
 window.visualViewport?.addEventListener('resize', layoutWheelRemote);
 window.addEventListener('orientationchange', () => { if (wheelMode) clearWheelButtons(); layoutWheelRemote(); });
 screen.orientation?.addEventListener('change', () => { if (wheelMode) clearWheelButtons(); layoutWheelRemote(); });
-function setWheelMode(on) {
+function setWheelMode(on, n64 = false) {
+  if (n64Mode !== n64) {
+    clearWheelButtons();
+    n64Mode = n64;
+    document.body.classList.toggle('n64-mode', n64);
+  }
   if (wheelMode === on) return;
   clearWheelButtons(); wheelMode = on;
   document.body.classList.toggle('wheel-mode', on);
@@ -494,17 +500,17 @@ function setWheelMode(on) {
   }
 }
 socket.on('feedback', msg => {
-  if (msg.type === 'controller-profile' && msg.profile === 'wheel') {
-    wheelModeUntil = performance.now() + 2500; setWheelMode(true);
+  if (msg.type === 'controller-profile' && (msg.profile === 'wheel' || msg.profile === 'n64')) {
+    wheelModeUntil = performance.now() + 2500; setWheelMode(true, msg.profile === 'n64');
   }
   if (msg.type === 'controller-profile' && msg.profile === 'default') setWheelMode(false);
 });
-const wheelBindings = [[els.btnA, 'A'], [els.btnB, 'B'], [els.btn1, '1'], [els.btn2, '2'],
+const wheelBindings = [[els.btnA, 'A'], [els.btnB, 'B'], [els.btn1, '1'], [els.btn2, '2'], [els.btnPlus, 'plus'],
   [document.querySelector('.dp.u'), 'up'], [document.querySelector('.dp.d'), 'down'],
   [document.querySelector('.dp.l'), 'left'], [document.querySelector('.dp.r'), 'right']];
 for (const [el, button] of wheelBindings) {
   el.addEventListener('pointerdown', e => {
-    if (!wheelMode) return;
+    if (!wheelMode || (button === 'plus' && !n64Mode)) return;
     e.preventDefault(); el.setPointerCapture(e.pointerId);
     heldPointers.set(e.pointerId, button); heldButtons[button] = true;
     // Read the rendered crosspad, so menu directions follow the screen at
