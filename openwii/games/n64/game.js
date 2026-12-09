@@ -72,6 +72,50 @@ function profile() { remote.feedback({ type: 'controller-profile', profile: 'n64
 profile();
 const lease = setInterval(profile, 1000);
 
+const panel = $('motion-panel');
+const playerMeters = players.map((_, slot) => {
+  const row = document.createElement('li');
+  const name = 'Player ' + (slot + 1);
+  const label = document.createElement('span');
+  label.textContent = name + ' · Waiting';
+  const meter = document.createElement('meter');
+  meter.min = -100;
+  meter.max = 100;
+  meter.value = 0;
+  meter.setAttribute('aria-label', name + ' steering, left to right');
+  row.append(label, meter);
+  $('motion-players').append(row);
+  return { label, meter, name };
+});
+
+async function loadPairing() {
+  const qr = $('motion-qr');
+  const caption = $('motion-pairing');
+  try {
+    const response = await fetch('/api/pairing', { cache: 'no-store' });
+    if (!response.ok) throw new Error('Pairing unavailable');
+    const pairing = await response.json();
+    if (pairing.lanReady === false) {
+      qr.hidden = true;
+      caption.textContent = 'Connect the host to Wi-Fi or a hotspot to pair phones.';
+      return;
+    }
+    const link = document.createElement('a');
+    link.id = 'motion-link';
+    link.href = pairing.url;
+    link.textContent = pairing.url;
+    caption.replaceChildren('Scan to pair on the same Wi-Fi or hotspot. ', link);
+    qr.src = pairing.qr;
+    qr.hidden = false;
+  } catch {
+    qr.hidden = true;
+    caption.textContent = 'Use the launcher QR to pair phones.';
+  }
+}
+panel.addEventListener('toggle', () => {
+  if (panel.open) loadPairing();
+});
+
 function send(slot, id, value) {
   const gm = window.EJS_emulator?.gameManager;
   const { sent } = players[slot];
@@ -97,6 +141,14 @@ function frame(now) {
     if (live) connected.push('P' + (slot + 1) + (player.wheel.armed ? ' ready' : ' level phone'));
     const inputs = steeringInputs(motion && !document.hidden ? steer : 0, sensitivity.valueAsNumber / 100);
     for (const [id, value] of Object.entries(inputs)) send(slot, Number(id), value);
+    if (panel.open) {
+      const { label, meter, name } = playerMeters[slot];
+      const state = !live ? 'Waiting' : !motion ? 'Motion off' : player.wheel.armed ? 'Ready' : 'Level phone';
+      const text = name + ' · ' + state;
+      if (label.textContent !== text) label.textContent = text;
+      const percent = Math.round((inputs[16] - inputs[17]) * 100 / 32767);
+      if (meter.value !== percent) meter.value = percent;
+    }
     const buttonsLive = !document.hidden && now - player.lastButtons < 650;
     for (const [name, id] of Object.entries(BUTTONS)) {
       send(slot, id, Number(buttonsLive && player.buttons[name] === true));
