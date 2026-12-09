@@ -1,7 +1,7 @@
 import { GameLink } from '../../core/net.js';
 import { WheelInput } from '../mario-kart/input.js';
 import { RomMenuPointer } from './menu-pointer.js';
-import { BUTTONS, steeringInputs, isRomHeader } from './logic.js';
+import { BUTTONS, steeringInputs, isRomHeader, romGraphicsOptions } from './logic.js';
 const $ = id => document.getElementById(id);
 const menuPointer = new RomMenuPointer($('n64-hand'), $('pointer-speed'), $('n64-debug'));
 window.addEventListener('resize', () => menuPointer.resize());
@@ -202,12 +202,14 @@ async function loadRom(file) {
   loading = true;
   $('error').textContent='';
   try {
-    if(!/\.(z64|n64|v64)$/i.test(file.name) || file.size<4096 || file.size>64*1024*1024 ||
-       !isRomHeader(new Uint8Array(await file.slice(0,4).arrayBuffer()))) throw Error('Select a valid .z64, .n64 or .v64 ROM (up to 64 MiB).');
+    const header = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+    if (!/\.(z64|n64|v64)$/i.test(file.name) || file.size < 4096 || file.size > 64 * 1024 * 1024
+        || !isRomHeader(header)) throw Error('Select a valid .z64, .n64 or .v64 ROM (up to 64 MiB).');
     romUrl=URL.createObjectURL(file);
     Object.assign(window,{
       EJS_player:'#game', EJS_core:'mupen64plus_next', EJS_gameUrl:romUrl,
       EJS_gameName:file.name, EJS_pathtodata:new URL('./data/',location.href).href,
+      EJS_defaultOptions: romGraphicsOptions(header),
       EJS_threads:false, EJS_startOnLoaded:true, EJS_disableAutoLang:false,
       EJS_onGameStart: () => {
         active = true;

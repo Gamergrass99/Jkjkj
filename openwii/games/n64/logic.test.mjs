@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WheelInput } from '../mario-kart/input.js';
-import { BUTTONS, steeringInputs, isRomHeader } from './logic.js';
+import { BUTTONS, steeringInputs, isRomHeader, romGraphicsOptions } from './logic.js';
 
 test('original OpenWii wheel calibrates, steers in both directions, and goes neutral on signal loss', () => {
   const wheel = new WheelInput();
@@ -28,4 +28,16 @@ test('Wii wheel buttons target the expected N64 controls', () => {
     A: 11, B: 12, '1': 1, '2': 0, plus: 3,
     up: 4, down: 5, left: 6, right: 7,
   });
+});
+
+test('Mario Kart menu uses legacy blending in each ROM byte order', () => {
+  const header = new Uint8Array(64);
+  header.set([0x80, 0x37, 0x12, 0x40]);
+  header.set(new TextEncoder().encode('MARIOKART64'), 0x20);
+  for (const order of [0, 1, 3]) {
+    const encoded = header.map((_, i) => header[i ^ order]);
+    assert.deepEqual(romGraphicsOptions(encoded), { 'mupen64plus-EnableLegacyBlending': 'True' });
+  }
+  header.fill(0, 0x20);
+  assert.equal(romGraphicsOptions(header), undefined);
 });

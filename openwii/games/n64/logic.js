@@ -10,6 +10,26 @@ export function steeringInputs(steer, sensitivity = 1) {
   const axis = Math.round(clamp(steer * sensitivity, -1, 1) * 32767);
   return { 16: Math.max(0, axis), 17: Math.max(0, -axis) };
 }
+function romByteOrder(bytes) {
+  if (bytes.length < 4) return -1;
+  if (bytes[0] === 0x80 && bytes[1] === 0x37 && bytes[2] === 0x12 && bytes[3] === 0x40) return 0;
+  if (bytes[0] === 0x37 && bytes[1] === 0x80 && bytes[2] === 0x40 && bytes[3] === 0x12) return 1;
+  if (bytes[0] === 0x40 && bytes[1] === 0x12 && bytes[2] === 0x37 && bytes[3] === 0x80) return 3;
+  return -1;
+}
+
 export function isRomHeader(bytes) {
-  return ['80371240','37804012','40123780'].includes(Array.from(bytes).map(b=>b.toString(16).padStart(2,'0')).join(''));
+  return romByteOrder(bytes) !== -1;
+}
+
+export function romGraphicsOptions(header) {
+  const order = romByteOrder(header);
+  if (order < 0 || header.length < 0x34) return undefined;
+  const title = Array.from({ length: 20 }, (_, i) => String.fromCharCode(header[(0x20 + i) ^ order]))
+    .join('').replace(/[\0 ]+$/g, '');
+  if (!/^MARIO\s*KART\s*64$/i.test(title)) return undefined;
+
+  // GLideN64's shader blending can hide the selected box in the MK64 menu.
+  // https://github.com/libretro/mupen64plus-libretro-nx/issues/453
+  return { 'mupen64plus-EnableLegacyBlending': 'True' };
 }
