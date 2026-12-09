@@ -6,6 +6,12 @@ export const BUTTONS = Object.freeze({
   A: 11, B: 12, '1': 1, '2': 0, plus: 3,
   up: 4, down: 5, left: 6, right: 7,
 });
+export const XBOX_BUTTONS = Object.freeze({
+  xboxA: 0, xboxB: 1, xboxLB: 10, xboxRB: 11, xboxLT: 12, xboxRT: 12,
+  plus: 3, up: 4, down: 5, left: 6, right: 7,
+});
+export const XBOX_C_BUTTONS = Object.freeze({ xboxX: 20, xboxY: 23 });
+
 export function steeringInputs(steer, sensitivity = 1) {
   const axis = Math.round(clamp(steer * sensitivity, -1, 1) * 32767);
   return { 16: Math.max(0, axis), 17: Math.max(0, -axis) };

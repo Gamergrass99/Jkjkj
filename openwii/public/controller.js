@@ -34,6 +34,9 @@ let enabledAt = 0;   // when the user granted sensor permission
 let gameConnected = false;
 let wheelMode = false;
 let n64Mode = false;
+let xboxMode = false;
+let xboxPointer = null;
+let xboxX = 0, xboxY = 0;
 let wheelModeUntil = 0;
 const heldButtons = {};
 const heldPointers = new Map();
@@ -468,6 +471,7 @@ for (const [id, command] of [
 // A short renewable profile lease prevents a closed game leaving a phone in
 // wheel mode. Old games never ask for it and retain their original controls.
 function clearWheelButtons() {
+  resetXboxStick();
   for (const k of Object.keys(heldButtons)) delete heldButtons[k];
   heldPointers.clear();
   if (socket.connected) socket.emit('command', { type: 'buttons', buttons: {} });
@@ -499,6 +503,7 @@ function setWheelMode(on, n64 = false) {
     clearWheelButtons();
     n64Mode = n64;
     document.body.classList.toggle('n64-mode', n64);
+    if (!n64) setXboxMode(false);
   }
   if (wheelMode === on) return;
   clearWheelButtons(); wheelMode = on;
@@ -518,18 +523,69 @@ socket.on('feedback', msg => {
   }
   if (msg.type === 'controller-profile' && msg.profile === 'default') setWheelMode(false);
 });
+const xboxStick = $('xbox-stick');
+function sendXboxStick() {
+  if (socket.connected && n64Mode) {
+    socket.emit('command', { type: 'xbox-stick', enabled: xboxMode, x: xboxX, y: xboxY });
+  }
+}
+function resetXboxStick() {
+  xboxPointer = null;
+  xboxX = xboxY = 0;
+  $('xbox-stick-knob').style.transform = '';
+  if (xboxMode) sendXboxStick();
+}
+function setXboxMode(on) {
+  if (xboxMode === on) return;
+  clearWheelButtons();
+  xboxMode = on;
+  document.body.classList.toggle('xbox-mode', on);
+  sendXboxStick();
+}
+$('layout-xbox').addEventListener('click', () => { if (n64Mode) setXboxMode(true); });
+$('layout-wii').addEventListener('click', () => setXboxMode(false));
+$('xbox-back').addEventListener('click', () => {
+  setXboxMode(false);
+  socket.emit('command', { type: 'home' });
+});
+function moveXboxStick(event) {
+  if (!xboxMode || event.pointerId !== xboxPointer) return;
+  const bounds = xboxStick.getBoundingClientRect();
+  const dx = (event.clientX - (bounds.left + bounds.width / 2)) / (bounds.width * 0.36);
+  const dy = (event.clientY - (bounds.top + bounds.height / 2)) / (bounds.height * 0.36);
+  // Undo the phone canvas rotation so screen right maps to stick right.
+  const angle = parseFloat(document.body.style.getPropertyValue('--remote-angle')) || 0;
+  const radians = -angle * Math.PI / 180;
+  const scale = Math.max(1, Math.hypot(dx, dy));
+  xboxX = (dx * Math.cos(radians) - dy * Math.sin(radians)) / scale;
+  xboxY = (dx * Math.sin(radians) + dy * Math.cos(radians)) / scale;
+  $('xbox-stick-knob').style.transform = `translate(${xboxX * 25}px, ${xboxY * 25}px)`;
+  sendXboxStick();
+}
+xboxStick.addEventListener('pointerdown', event => {
+  if (!xboxMode || xboxPointer !== null) return;
+  xboxPointer = event.pointerId;
+  xboxStick.setPointerCapture(event.pointerId);
+  moveXboxStick(event);
+});
+xboxStick.addEventListener('pointermove', moveXboxStick);
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  xboxStick.addEventListener(type, event => { if (event.pointerId === xboxPointer) resetXboxStick(); });
+}
+
 const wheelBindings = [[els.btnA, 'A'], [els.btnB, 'B'], [els.btn1, '1'], [els.btn2, '2'], [els.btnPlus, 'plus'],
   [document.querySelector('.dp.u'), 'up'], [document.querySelector('.dp.d'), 'down'],
-  [document.querySelector('.dp.l'), 'left'], [document.querySelector('.dp.r'), 'right']];
+  [document.querySelector('.dp.l'), 'left'], [document.querySelector('.dp.r'), 'right'],
+  ...Array.from(document.querySelectorAll('[data-xbox-button]'), el => [el, el.dataset.xboxButton])];
 for (const [el, button] of wheelBindings) {
   el.addEventListener('pointerdown', e => {
-    if (!wheelMode || (button === 'plus' && !n64Mode)) return;
+    if (!wheelMode || (!!el.dataset.xboxButton !== xboxMode) || (button === 'plus' && !n64Mode)) return;
     e.preventDefault(); el.setPointerCapture(e.pointerId);
     heldPointers.set(e.pointerId, button); heldButtons[button] = true;
     // Read the rendered crosspad, so menu directions follow the screen at
     // either rotation. Keep physical button identities for racing controls.
     let menuDirection;
-    if (['up','down','left','right'].includes(button)) {
+    if (!xboxMode && ['up','down','left','right'].includes(button)) {
       const b=el.getBoundingClientRect(), d=document.getElementById('dpad').getBoundingClientRect();
       const x=b.x+b.width/2-d.x-d.width/2, y=b.y+b.height/2-d.y-d.height/2;
       menuDirection=Math.abs(x)>Math.abs(y)?(x<0?'left':'right'):(y<0?'up':'down');
@@ -557,6 +613,7 @@ socket.on('disconnect', () => { clearWheelButtons(); setWheelMode(false); });
 setInterval(() => {
   if (wheelMode && performance.now() > wheelModeUntil) setWheelMode(false);
   if (wheelMode && socket.connected) socket.emit('command', { type: 'buttons', buttons: { ...heldButtons } });
+  if (xboxMode) sendXboxStick();
 }, 150);
 
 // Tap outside the sheet to close it.

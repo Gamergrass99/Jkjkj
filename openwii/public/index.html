@@ -34,6 +34,11 @@
   .dot.on { background: #35d07f; }
 
 
+  #controller-address {
+    position:absolute;top:20px;left:20px;z-index:10;
+    color:#25364b;background:#fffffff0;border-radius:12px;padding:7px 11px;
+    font-size:clamp(10px,1.8vw,15px);overflow-wrap:anywhere;max-width:60%;
+  }
   #keys {
     position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%);
     font-size: 11px; color: #8494a7; z-index: 10; letter-spacing: .02em;
@@ -90,6 +95,7 @@
 </div>
 
 
+<div id="controller-address" hidden></div>
 <div id="link"><span class="dot" id="dot"></span><span id="link-t">no remote connected</span></div>
 
 <div id="keys">Point with your phone · <b>A</b> selects · <b>B</b> back · <b>←→</b> pointer speed · <b>C</b> re-centre · D debug</div>

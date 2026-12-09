@@ -1,0 +1,71 @@
+name: Build and publish OpenWii N64 APKs
+
+on:
+  push:
+    branches: [openwii-android-n64]
+    paths: [.github/workflows/openwii-n64-release.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/openwii-android-n64'
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: openwii-n64-v0.2.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android and Node.js Mobile build dependencies
+        run: |
+          export ANDROID_HOME="$RUNNER_TEMP/android-sdk"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          tools="$RUNNER_TEMP/android-tools.zip"
+          curl -fLsS --retry 3 https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o "$tools"
+          unzip -q "$tools" -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (set +o pipefail; yes | "$sdkmanager" --licenses >/dev/null)
+          "$sdkmanager" 'platforms;android-35' 'build-tools;34.0.0' 'ndk;27.2.12479018'
+          archive="$RUNNER_TEMP/nodejs-mobile.zip"
+          curl -fLsS --retry 3 https://github.com/nodejs-mobile/nodejs-mobile/releases/download/v18.20.4/nodejs-mobile-v18.20.4-android.zip -o "$archive"
+          echo "bd7321eaa1a7602fbe0bb87302df2d79d87835cf4363fbdd17c350dbb485c2af  $archive" | sha256sum -c -
+          unzip -q "$archive" -d "$RUNNER_TEMP/node-mobile"
+          npm ci --omit=dev --prefix openwii
+      - name: Build and verify APK
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/openwii.keystore" -storepass android -keypass android \
+            -alias androiddebugkey -dname 'CN=OpenWii Android' -keyalg RSA -keysize 2048 -validity 10000
+          for variant in current classic; do
+            flags=()
+            if [ "$variant" = classic ]; then flags=(-PclassicN64); fi
+            gradle -p openwii/android :app:assembleRelease --stacktrace --max-workers=2 \
+              '-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8' \
+              "-PopenWiiKeystore=$RUNNER_TEMP/openwii.keystore" "-PnodeDistribution=$RUNNER_TEMP/node-mobile" "${flags[@]}"
+            apk="$RUNNER_TEMP/OpenWii-N64-$variant.apk"
+            cp openwii/android/app/build/outputs/apk/release/app-release.apk "$apk"
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$apk"
+          done
+      - name: Publish the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
+          cd "$RUNNER_TEMP"
+          sha256sum OpenWii-N64-current.apk OpenWii-N64-classic.apk > SHA256SUMS.txt
+          gh release upload "$RELEASE_TAG" OpenWii-N64-current.apk OpenWii-N64-classic.apk SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$RELEASE_TAG" --target "$GITHUB_SHA" --draft=false --repo "$GITHUB_REPOSITORY"

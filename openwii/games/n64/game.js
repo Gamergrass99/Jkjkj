@@ -1,13 +1,16 @@
 import { GameLink } from '../../core/net.js';
 import { WheelInput } from '../mario-kart/input.js';
 import { RomMenuPointer } from './menu-pointer.js';
-import { BUTTONS, steeringInputs, isRomHeader, romGraphicsOptions } from './logic.js';
+import { BUTTONS, XBOX_BUTTONS, XBOX_C_BUTTONS, steeringInputs, isRomHeader, romGraphicsOptions } from './logic.js';
 const $ = id => document.getElementById(id);
+const androidHost = navigator.userAgent.includes(' OpenWiiAndroid');
+if (androidHost) $('rom-folder-help').textContent = 'Imported ROMs appear here.';
+
 const menuPointer = new RomMenuPointer($('n64-hand'), $('pointer-speed'), $('n64-debug'));
 window.addEventListener('resize', () => menuPointer.resize());
 const players = Array.from({ length: 4 }, () => ({
   wheel: new WheelInput(), captureUntil: -Infinity, lastButtons: -Infinity,
-  buttons: {}, sent: new Map(),
+  buttons: {}, sent: new Map(), xbox: null,
 }));
 let active = false, loading = false, romUrl;
 const remote = new GameLink({
@@ -45,16 +48,31 @@ const remote = new GameLink({
       }
       if (!loading && command.type === 'menu-direction') menuPointer.move(command.direction);
     }
+    if (active && command.type === 'xbox-stick') {
+      const axis = value => Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0;
+      player.xbox = command.enabled === true
+        ? { x: axis(command.x), y: axis(command.y), at: performance.now() } : null;
+    }
     if (command.type === 'buttons') {
       player.buttons = command.buttons || {};
       player.lastButtons = performance.now();
     }
-    if ((command.type === 'button' || command.type === 'button-up')
-        && Object.hasOwn(BUTTONS, command.button)) {
+    if (command.type === 'button' || command.type === 'button-up') {
+      const button = command.button;
+      const mapping = player.xbox ? XBOX_BUTTONS : BUTTONS;
+      const analog = player.xbox && Object.hasOwn(XBOX_C_BUTTONS, button);
+      if (!analog && !Object.hasOwn(mapping, button)) return;
       const pressed = command.type === 'button' && command.pressed !== false;
-      player.buttons = { ...player.buttons, [command.button]: pressed };
+      player.buttons = { ...player.buttons, [button]: pressed };
       player.lastButtons = performance.now();
-      if (!document.hidden) send(slot, BUTTONS[command.button], Number(pressed));
+      if (!document.hidden) {
+        if (analog) send(slot, XBOX_C_BUTTONS[button], pressed ? 32767 : 0);
+        else {
+          const id = mapping[button];
+          const held = Object.entries(mapping).some(([name, value]) => value === id && player.buttons[name] === true);
+          send(slot, id, Number(held));
+        }
+      }
     }
   },
   onPresence({ slots }) {
@@ -129,7 +147,7 @@ async function loadPairing() {
     link.id = 'motion-link';
     link.href = pairing.url;
     link.textContent = pairing.url;
-    caption.replaceChildren('Scan to pair on the same Wi-Fi or hotspot. ', link);
+    caption.replaceChildren('On each phone, scan the QR or type this address in your browser: ', link);
     qr.src = pairing.qr;
     qr.hidden = false;
   } catch {
@@ -155,7 +173,7 @@ function release(slot) {
   for (const id of player.sent.keys()) send(slot, id, 0);
   player.sent.clear();
   Object.assign(player, {
-    wheel: new WheelInput(), captureUntil: -Infinity, buttons: {}, lastButtons: -Infinity,
+    wheel: new WheelInput(), captureUntil: -Infinity, buttons: {}, lastButtons: -Infinity, xbox: null,
   });
 }
 function releaseAll() { players.forEach((_, slot) => release(slot)); }
@@ -167,8 +185,15 @@ function frame(now) {
   players.forEach((player, slot) => {
     const { live, steer } = player.wheel.read(now);
     if (live) connected.push('P' + (slot + 1) + (player.wheel.armed ? ' ready' : ' level phone'));
-    const inputs = steeringInputs(motion && !document.hidden ? steer : 0, sensitivity.valueAsNumber / 100);
+    const xbox = player.xbox;
+    const xboxLive = xbox && !document.hidden && now - xbox.at < 500;
+    const inputs = xbox
+      ? steeringInputs(xboxLive ? xbox.x : 0)
+      : steeringInputs(motion && !document.hidden ? steer : 0, sensitivity.valueAsNumber / 100);
     for (const [id, value] of Object.entries(inputs)) send(slot, Number(id), value);
+    const y = xboxLive ? xbox.y * 32767 : 0;
+    send(slot, 18, Math.max(0, Math.round(y)));
+    send(slot, 19, Math.max(0, Math.round(-y)));
     if (panel.open || !$('n64-debug').hidden) {
       const { label, meter, name } = playerMeters[slot];
       const state = !live ? 'Waiting' : !motion ? 'Motion off' : player.wheel.armed ? 'Ready' : 'Level phone';
@@ -179,8 +204,14 @@ function frame(now) {
       steering.push('P' + (slot + 1) + ': ' + state + ' ' + percent + '%');
     }
     const buttonsLive = !document.hidden && now - player.lastButtons < 650;
-    for (const [name, id] of Object.entries(BUTTONS)) {
-      send(slot, id, Number(buttonsLive && player.buttons[name] === true));
+    const mapping = xbox ? XBOX_BUTTONS : BUTTONS;
+    const digital = new Set();
+    for (const [name, id] of Object.entries(mapping)) {
+      if (buttonsLive && player.buttons[name] === true) digital.add(id);
+    }
+    for (const id of [0, 1, 3, 4, 5, 6, 7, 10, 11, 12]) send(slot, id, Number(digital.has(id)));
+    for (const [name, id] of Object.entries(XBOX_C_BUTTONS)) {
+      send(slot, id, xbox && buttonsLive && player.buttons[name] === true ? 32767 : 0);
     }
   });
   if (!$('n64-debug').hidden) $('n64-debug').textContent += '\n' + steering.join(' · ');
@@ -197,7 +228,7 @@ window.addEventListener('pagehide', () => {
   remote.feedback({ type: 'controller-profile', profile: 'default' });
   if (romUrl) URL.revokeObjectURL(romUrl);
 });
-async function loadRom(file) {
+async function loadRom(file, persist = false) {
   if (!file || loading) return;
   loading = true;
   $('error').textContent='';
@@ -205,12 +236,18 @@ async function loadRom(file) {
     const header = new Uint8Array(await file.slice(0, 64).arrayBuffer());
     if (!/\.(z64|n64|v64)$/i.test(file.name) || file.size < 4096 || file.size > 64 * 1024 * 1024
         || !isRomHeader(header)) throw Error('Select a valid .z64, .n64 or .v64 ROM (up to 64 MiB).');
+    if (persist && androidHost) {
+      const response = await fetch('/api/n64-roms/file?name=' + encodeURIComponent(file.name), {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
+      });
+      if (!response.ok) throw new Error('Could not save this ROM. Check the file name and available storage.');
+    }
     romUrl=URL.createObjectURL(file);
     Object.assign(window,{
       EJS_player:'#game', EJS_core:'mupen64plus_next', EJS_gameUrl:romUrl,
       EJS_gameName:file.name, EJS_pathtodata:new URL('./data/',location.href).href,
       EJS_defaultOptions: romGraphicsOptions(header),
-      EJS_threads:false, EJS_startOnLoaded:true, EJS_disableAutoLang:false,
+      EJS_threads:false, EJS_startOnLoaded:true, EJS_disableAutoLang:true,
       EJS_onGameStart: () => {
         active = true;
         players.forEach(player => player.sent.clear());
@@ -228,7 +265,7 @@ async function loadRom(file) {
   }
 }
 
-$('rom').addEventListener('change', event => loadRom(event.target.files?.[0]));
+$('rom').addEventListener('change', event => loadRom(event.target.files?.[0], true));
 const romList = $('saved-roms');
 const romStatus = $('rom-list-status');
 let fetchingRom = false;

@@ -86,3 +86,19 @@ Third-party runtime and source: https://github.com/EmulatorJS/EmulatorJS/tree/v4
 On the Node.js host, copy your ROMs into `openwii/roms/n64/` and open the launcher using the localhost URL. In Nintendo 64, choose a file from **ROM folder**. Use **Refresh list** after copying new files. This folder is gitignored, and the server only serves it to the local host.
 
 For phone-only N64 setup, use Player 1's OpenWii pointer or D-pad and press **A** on a ROM tile. The phone switches to wheel controls when the ROM starts. Copy ROMs to the folder first so the host does not need to open the system file picker.
+
+## N64 Android release
+
+The current and classic APKs share an app ID. The classic build uses the
+renderer settings that preceded the Mario Kart 64 menu workaround. Build
+it by adding `-PclassicN64` to the Gradle command. Use the same signing key
+for both APKs to switch variants without losing app data.
+
+Import each ROM once from the Android document picker on the N64 screen.
+OpenWii keeps a copy in app-private storage and lists it on subsequent
+launches. Clearing app data or uninstalling removes saved ROMs.
+
+The launcher displays the HTTPS controller address beside the QR pairing
+controls. Type it on a phone on the same Wi-Fi or hotspot. In N64, use
+**Xbox 360 layout** to switch from the Wii remote to a left touch stick,
+D-pad and face buttons. **Wii layout** switches back to tilt steering.

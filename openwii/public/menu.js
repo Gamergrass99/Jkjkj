@@ -1006,6 +1006,9 @@ let pairingUrl;
 async function refreshPairing() {
   try {
     const { url, qr, lanReady } = await fetch('/api/pairing').then((r) => r.json());
+    const address = $('controller-address');
+    address.hidden = lanReady === false;
+    address.textContent = lanReady === false ? '' : 'Type on controller phones: ' + url;
     if (lanReady === false) {
       qrImg = null;
       pairingUrl = null;

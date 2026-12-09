@@ -44,7 +44,8 @@ app.use('/assets', express.static(path.join(__dirname, 'assets'), NO_CACHE));
 // Optional audio overrides. Gitignored: nothing copyrighted ships by default.
 app.use('/audio', express.static(path.join(__dirname, 'audio'), { fallthrough: true }));
 
-const N64_ROMS_DIR = path.join(__dirname, 'roms', 'n64');
+const N64_ROMS_DIR = path.join(androidState || __dirname, 'roms', 'n64');
+const MAX_ROM_BYTES = 64 * 1024 * 1024;
 const romExtension = /\.(z64|n64|v64)$/i;
 const localPeers = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -58,6 +59,37 @@ app.use('/api/n64-roms', (req, res, next) => {
   next();
 });
 
+function romName(req) {
+  const name = req.query.name;
+  return typeof name === 'string' && name.length <= 180 && !name.startsWith('.')
+    && !/[/\\\x00-\x1f]/.test(name) && romExtension.test(name) ? name : null;
+}
+
+if (androidState) {
+  app.post('/api/n64-roms/file', (req, res, next) => {
+    if (req.secure || req.get('origin') !== 'http://' + req.get('host')) {
+      return res.sendStatus(403);
+    }
+    next();
+  }, express.raw({ type: 'application/octet-stream', limit: MAX_ROM_BYTES }), async (req, res, next) => {
+    const name = romName(req);
+    const bytes = req.body;
+    const magic = Buffer.isBuffer(bytes) && bytes.subarray(0, 4).toString('hex');
+    if (!name || !magic || bytes.length < 4096
+        || !['80371240', '37804012', '40123780'].includes(magic)) return res.sendStatus(400);
+    const temp = path.join(N64_ROMS_DIR, require('crypto').randomUUID() + '.tmp');
+    try {
+      await fs.promises.mkdir(N64_ROMS_DIR, { recursive: true });
+      await fs.promises.writeFile(temp, bytes, { flag: 'wx' });
+      await fs.promises.rename(temp, path.join(N64_ROMS_DIR, name));
+      res.sendStatus(201);
+    } catch (error) {
+      await fs.promises.rm(temp, { force: true }).catch(() => {});
+      next(error);
+    }
+  });
+}
+
 app.get('/api/n64-roms', async (_req, res, next) => {
   try {
     const entries = await fs.promises.readdir(N64_ROMS_DIR, { withFileTypes: true });
@@ -70,15 +102,15 @@ app.get('/api/n64-roms', async (_req, res, next) => {
 });
 
 app.get('/api/n64-roms/file', async (req, res, next) => {
-  const name = req.query.name;
-  if (typeof name !== 'string' || /[/\\]/.test(name) || !romExtension.test(name)) {
+  const name = romName(req);
+  if (!name) {
     return res.sendStatus(400);
   }
   const file = path.join(N64_ROMS_DIR, name);
   try {
     const info = await fs.promises.lstat(file);
     if (!info.isFile()) return res.sendStatus(404);
-    if (info.size > 64 * 1024 * 1024) return res.sendStatus(413);
+    if (info.size > MAX_ROM_BYTES) return res.sendStatus(413);
     res.sendFile(file, { cacheControl: false }, error => {
       if (error && !res.headersSent) next(error);
     });
