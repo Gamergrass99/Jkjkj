@@ -1,20 +1,20 @@
 import { GameLink } from '../../core/net.js';
-import { BUTTONS, sampleAxes, stick, analogInputs, isRomHeader } from './logic.js';
+import { WheelInput } from '../mario-kart/input.js';
+import { BUTTONS, steeringInputs, isRomHeader } from './logic.js';
 const $ = id => document.getElementById(id);
 const players = Array.from({ length: 4 }, () => ({
-  axes: null, neutral: null, last: -Infinity, lastButtons: -Infinity,
+  wheel: new WheelInput(), captureUntil: -Infinity, lastButtons: -Infinity,
   buttons: {}, sent: new Map(),
 }));
 let active = false, loading = false, romUrl;
 const remote = new GameLink({
   onOrientation(sample, slot) {
     const player = Number.isInteger(slot) && players[slot];
-    const axes = player && sampleAxes(sample);
-    if (!axes) return;
+    if (!player || document.hidden) return;
     const now = performance.now();
-    player.axes = axes;
-    player.neutral ||= axes;
-    player.last = now;
+    if (!player.wheel.sample(sample, now, {
+      canCapture: !active || !player.wheel.ref || now < player.captureUntil,
+    })) return;
     if (sample.buttons) {
       player.buttons = sample.buttons;
       player.lastButtons = now;
@@ -46,11 +46,11 @@ const remote = new GameLink({
 remote.socket.on('disconnect', releaseAll);
 
 function recenter(player) {
-  player.neutral = player.axes;
+  player.wheel.reset();
+  player.captureUntil = performance.now() + 10000;
 }
 function recenterAll() { players.forEach(recenter); }
 $('center').onclick = recenterAll;
-$('grip').onchange = recenterAll;
 const sensitivity = $('sensitivity');
 const sensitivityValue = $('sensitivity-value');
 const sensitivityKey = 'openwii.n64.tiltSensitivity';
@@ -85,20 +85,18 @@ function release(slot) {
   for (const id of player.sent.keys()) send(slot, id, 0);
   player.sent.clear();
   Object.assign(player, {
-    axes: null, neutral: null, buttons: {}, last: -Infinity, lastButtons: -Infinity,
+    wheel: new WheelInput(), captureUntil: -Infinity, buttons: {}, lastButtons: -Infinity,
   });
 }
 function releaseAll() { players.forEach((_, slot) => release(slot)); }
 function frame(now) {
   const connected = [];
   const motion = $('motion').checked;
-  const grip = $('grip').value;
   players.forEach((player, slot) => {
-    const live = !document.hidden && now - player.last < 500;
-    if (live) connected.push('P' + (slot + 1));
-    const pair = live && motion && player.neutral
-      ? stick(player.axes, player.neutral, grip, sensitivity.valueAsNumber / 100) : [0, 0];
-    for (const [id, value] of Object.entries(analogInputs(...pair))) send(slot, Number(id), value);
+    const { live, steer } = player.wheel.read(now);
+    if (live) connected.push('P' + (slot + 1) + (player.wheel.armed ? ' ready' : ' level phone'));
+    const inputs = steeringInputs(motion && !document.hidden ? steer : 0, sensitivity.valueAsNumber / 100);
+    for (const [id, value] of Object.entries(inputs)) send(slot, Number(id), value);
     const buttonsLive = !document.hidden && now - player.lastButtons < 650;
     for (const [name, id] of Object.entries(BUTTONS)) {
       send(slot, id, Number(buttonsLive && player.buttons[name] === true));
@@ -129,7 +127,7 @@ async function loadRom(file) {
       EJS_player:'#game', EJS_core:'mupen64plus_next', EJS_gameUrl:romUrl,
       EJS_gameName:file.name, EJS_pathtodata:new URL('./data/',location.href).href,
       EJS_threads:false, EJS_startOnLoaded:true, EJS_disableAutoLang:false,
-      EJS_onGameStart:()=>{active=true;players.forEach(player => player.sent.clear());recenterAll();}
+      EJS_onGameStart:()=>{active=true;players.forEach(player => player.sent.clear());}
     });
     const loader=document.createElement('script');
     loader.src=window.EJS_pathtodata+'loader.js';
