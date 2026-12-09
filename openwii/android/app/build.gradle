@@ -1,0 +1,116 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+def openWii = rootProject.projectDir.parentFile
+def runtimeAssets = layout.buildDirectory.dir('runtime-assets')
+def runtimeLibraries = layout.buildDirectory.dir('runtime-libraries')
+def stadium = layout.buildDirectory.file('restored-assets/stadium-source.glb')
+def nodeDistribution = providers.gradleProperty('nodeDistribution')
+def androidSdk = providers.environmentVariable('ANDROID_HOME')
+def abis = ['armeabi-v7a', 'arm64-v8a']
+if (providers.gradleProperty('testX86').isPresent()) abis += 'x86_64'
+
+android {
+    namespace 'org.openwii.android'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'org.openwii.android'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0-android'
+        ndk { abiFilters.addAll(abis) }
+    }
+    sourceSets.main {
+        assets.srcDir(runtimeAssets)
+        jniLibs.srcDir(runtimeLibraries)
+    }
+    packaging {
+        jniLibs.useLegacyPackaging = true
+    }
+    buildTypes {
+        release {
+            // Sideloadable release. Use the same signing key for future updates.
+            signingConfig signingConfigs.debug
+        }
+    }
+    signingConfigs.debug {
+        def keyFile = providers.gradleProperty('openWiiKeystore')
+        if (keyFile.isPresent()) storeFile file(keyFile.get())
+    }
+}
+
+tasks.register('restoreStadium') {
+    def parts = rootProject.fileTree('asset-parts') {
+        include 'stadium-source.glb.part-*'
+    }
+    def checksum = rootProject.file('asset-parts/stadium-source.glb.sha256')
+    inputs.files(parts)
+    inputs.file(checksum)
+    outputs.file(stadium)
+    doLast {
+        def output = stadium.get().asFile
+        output.parentFile.mkdirs()
+        output.withOutputStream { stream ->
+            parts.files.sort { it.name }.each { part ->
+                part.withInputStream { stream << it }
+            }
+        }
+        def hash = java.security.MessageDigest.getInstance('SHA-256')
+        output.withInputStream { stream ->
+            byte[] buffer = new byte[65536]
+            for (int count; (count = stream.read(buffer)) != -1;) hash.update(buffer, 0, count)
+        }
+        if (hash.digest().encodeHex().toString() != checksum.text.trim()) {
+            throw new GradleException('The restored stadium asset failed its SHA-256 check.')
+        }
+    }
+}
+
+def n64Data = layout.buildDirectory.dir('n64-data')
+tasks.register('fetchN64Runtime', Exec) {
+    inputs.file(rootProject.file('fetch-n64.sh'))
+    outputs.dir(n64Data)
+    commandLine 'bash', rootProject.file('fetch-n64.sh'), n64Data.get().asFile
+}
+tasks.register('packOpenWii', Zip) {
+    dependsOn 'fetchN64Runtime'
+    from(n64Data) { into 'games/n64/data' }
+    dependsOn 'restoreStadium'
+    from(stadium) { into 'assets/mario-kart' }
+    archiveFileName = 'openwii.zip'
+    destinationDirectory = runtimeAssets
+    reproducibleFileOrder = true
+    preserveFileTimestamps = false
+    from(openWii) {
+        include 'server.js', 'LICENSE', 'package.json', 'scripts/*.js'
+        include 'public/**', 'core/**', 'assets/**', 'games/**'
+        include 'node_modules/**'
+        exclude 'assets/mario-kart/stadium-source.glb'
+        exclude 'node_modules/.bin/**', 'node_modules/.package-lock.json'
+        exclude 'node_modules/three/src/**', 'node_modules/three/examples/fonts/**'
+    }
+    from(rootProject.file('start.cjs'))
+    from(rootProject.file('NODE-LICENSE'))
+    doFirst {
+        if (!new File(openWii, 'node_modules/socket.io/package.json').isFile()) {
+            throw new GradleException('Run npm ci --omit=dev in the OpenWii source directory first.')
+        }
+    }
+}
+
+tasks.register('buildNodeBridge', Exec) {
+    def source = file('src/main/cpp/node-bridge.cpp')
+    inputs.file(source)
+    inputs.dir(nodeDistribution.map { file(it) })
+    inputs.property('abis', abis.join(','))
+    outputs.dir(runtimeLibraries)
+    doFirst {
+        commandLine 'bash', rootProject.file('build-native.sh'), androidSdk.get(),
+                nodeDistribution.get(), runtimeLibraries.get().asFile, source, *abis
+    }
+}
+tasks.named('preBuild').configure {
+    dependsOn 'packOpenWii', 'buildNodeBridge'
+}
