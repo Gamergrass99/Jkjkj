@@ -1,4 +1,6 @@
-import { axesFromSample, dot, clamp } from '../../core/orientation.js';
+import { axesFromSample, dot, clamp, gripTilt } from '../../core/orientation.js';
+
+import { shapeSteer, STEER_FULL, trayRead } from '../alien-attack/logic.js';
 
 // EmulatorJS forwards RetroPad IDs to Mupen64Plus-Next. In this core,
 // RetroPad B/Y/L2/R map to N64 A/B/Z/R.
@@ -17,10 +19,20 @@ export function shape(v, sensitivity = 1) {
   const dead = Math.sin(4 * Math.PI / 180), full = Math.sin(35 * Math.PI / 180);
   return Math.sign(v) * clamp((Math.abs(v) - dead) * sensitivity / (full - dead), 0, 1);
 }
-export function stick(axes, neutral, landscape = false, sensitivity = 1) {
-  const x = dot(axes.z, neutral.x), y = dot(axes.z, neutral.y);
-  return landscape ? [shape(-y, sensitivity), shape(x, sensitivity)]
-    : [shape(x, sensitivity), shape(y, sensitivity)];
+export function stick(axes, neutral, grip = 'portrait', sensitivity = 1) {
+  const forward = dot(axes.z, neutral.y);
+  if (grip === 'portrait') {
+    const bank = gripTilt(axes).bank - gripTilt(neutral).bank;
+    return [shape(Math.sin(bank * Math.PI / 180), sensitivity), shape(forward, sensitivity)];
+  }
+
+  // The original Kart wheel measures how far the long edge dips. A screen
+  // normal alone misses turns made in the plane of an upright phone.
+  const ref = { sy: grip === 'landscape-right' ? 1 : -1, bank0: 0 };
+  ref.bank0 = trayRead(neutral, ref).bank;
+  const bank = trayRead(axes, ref).bank;
+  const pitch = dot(axes.z, neutral.x) * -ref.sy;
+  return [clamp(shapeSteer(bank) * sensitivity / STEER_FULL, -1, 1), shape(pitch, sensitivity)];
 }
 export function analogInputs(x, y) {
   const n = v => Math.round(clamp(v, 0, 1) * 32767);

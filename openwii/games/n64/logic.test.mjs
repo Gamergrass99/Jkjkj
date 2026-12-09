@@ -16,3 +16,15 @@ test('Wii wheel buttons target the expected N64 controls', () => {
     up: 4, down: 5, left: 6, right: 7,
   });
 });
+test('wheel steering works upright and reverses for the opposite sideways grip', () => {
+  const y = z => ({ x: 0, y: Math.sqrt(1 - z * z), z });
+  const x = { x: 0, y: 0, z: 1 };
+  const z = { x: 1, y: 0, z: 0 };
+  const neutral = { x, y: y(0), z };
+  const turned = { x, y: y(0.2), z };
+  assert.deepEqual(stick(neutral, neutral, 'landscape'), [0, 0]);
+  assert.ok(stick(turned, neutral, 'landscape')[0] > 0);
+  assert.ok(stick(turned, neutral, 'landscape-right')[0] < 0);
+  assert.ok(stick(turned, neutral, 'landscape', 0.5)[0] < stick(turned, neutral, 'landscape')[0]);
+  assert.deepEqual(stick(turned, turned, 'landscape'), [0, 0]);
+});

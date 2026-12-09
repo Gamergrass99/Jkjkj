@@ -12,11 +12,6 @@ const remote = new GameLink({
     const axes = player && sampleAxes(sample);
     if (!axes) return;
     const now = performance.now();
-    if (now - player.last > 500) {
-      player.neutral = null;
-      player.buttons = {};
-      player.lastButtons = -Infinity;
-    }
     player.axes = axes;
     player.neutral ||= axes;
     player.last = now;
@@ -51,7 +46,7 @@ const remote = new GameLink({
 remote.socket.on('disconnect', releaseAll);
 
 function recenter(player) {
-  player.neutral = performance.now() - player.last < 500 ? player.axes : null;
+  player.neutral = player.axes;
 }
 function recenterAll() { players.forEach(recenter); }
 $('center').onclick = recenterAll;
@@ -97,12 +92,12 @@ function releaseAll() { players.forEach((_, slot) => release(slot)); }
 function frame(now) {
   const connected = [];
   const motion = $('motion').checked;
-  const landscape = $('grip').value === 'landscape';
+  const grip = $('grip').value;
   players.forEach((player, slot) => {
     const live = !document.hidden && now - player.last < 500;
     if (live) connected.push('P' + (slot + 1));
     const pair = live && motion && player.neutral
-      ? stick(player.axes, player.neutral, landscape, sensitivity.valueAsNumber / 100) : [0, 0];
+      ? stick(player.axes, player.neutral, grip, sensitivity.valueAsNumber / 100) : [0, 0];
     for (const [id, value] of Object.entries(analogInputs(...pair))) send(slot, Number(id), value);
     const buttonsLive = !document.hidden && now - player.lastButtons < 650;
     for (const [name, id] of Object.entries(BUTTONS)) {
@@ -122,14 +117,13 @@ window.addEventListener('pagehide', () => {
   remote.feedback({ type: 'controller-profile', profile: 'default' });
   if (romUrl) URL.revokeObjectURL(romUrl);
 });
-$('rom').addEventListener('change',async e=>{
-  const file=e.target.files?.[0];
-  if(!file || loading)return;
+async function loadRom(file) {
+  if (!file || loading) return;
+  loading = true;
   $('error').textContent='';
   try {
     if(!/\.(z64|n64|v64)$/i.test(file.name) || file.size<4096 || file.size>64*1024*1024 ||
        !isRomHeader(new Uint8Array(await file.slice(0,4).arrayBuffer()))) throw Error('Select a valid .z64, .n64 or .v64 ROM (up to 64 MiB).');
-    loading=true;
     romUrl=URL.createObjectURL(file);
     Object.assign(window,{
       EJS_player:'#game', EJS_core:'mupen64plus_next', EJS_gameUrl:romUrl,
@@ -142,5 +136,50 @@ $('rom').addEventListener('change',async e=>{
     loader.onerror=()=>{$('game').hidden=true;$('setup').hidden=false;$('error').textContent='N64 runtime is missing. Run android/fetch-n64.sh games/n64/data.';loading=false;URL.revokeObjectURL(romUrl);};
     $('setup').hidden=true;$('game').hidden=false;
     document.head.appendChild(loader);
-  } catch(err){$('error').textContent=err.message;}
+  } catch (error) {
+    loading = false;
+    $('error').textContent = error.message;
+  }
+}
+
+$('rom').addEventListener('change', event => loadRom(event.target.files?.[0]));
+const savedRom = $('saved-rom');
+const loadButton = $('load-rom');
+savedRom.addEventListener('change', () => { loadButton.disabled = !savedRom.value; });
+
+async function refreshRoms() {
+  try {
+    const response = await fetch('/api/n64-roms');
+    if (response.status === 403) {
+      $('rom-folder').hidden = true;
+      return;
+    }
+    if (!response.ok) throw new Error('Could not read the ROM folder.');
+    const names = await response.json();
+    const selected = savedRom.value;
+    savedRom.replaceChildren(new Option(names.length ? 'Choose a ROM' : 'ROM folder is empty', ''));
+    for (const name of names) savedRom.add(new Option(name, name));
+    savedRom.value = names.includes(selected) ? selected : '';
+    loadButton.disabled = !savedRom.value;
+    $('error').textContent = '';
+  } catch (error) {
+    $('error').textContent = error.message;
+  }
+}
+
+$('refresh-roms').addEventListener('click', refreshRoms);
+loadButton.addEventListener('click', async () => {
+  const name = savedRom.value;
+  if (!name || loading) return;
+  loadButton.disabled = true;
+  try {
+    const response = await fetch('/api/n64-roms/file?name=' + encodeURIComponent(name));
+    if (!response.ok) throw new Error('Could not open that ROM. Check it is still in the folder and under 64 MiB.');
+    await loadRom(new File([await response.blob()], name));
+  } catch (error) {
+    $('error').textContent = error.message;
+  } finally {
+    loadButton.disabled = !savedRom.value;
+  }
 });
+refreshRoms();

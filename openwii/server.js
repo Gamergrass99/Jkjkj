@@ -44,6 +44,50 @@ app.use('/assets', express.static(path.join(__dirname, 'assets'), NO_CACHE));
 // Optional audio overrides. Gitignored: nothing copyrighted ships by default.
 app.use('/audio', express.static(path.join(__dirname, 'audio'), { fallthrough: true }));
 
+const N64_ROMS_DIR = path.join(__dirname, 'roms', 'n64');
+const romExtension = /\.(z64|n64|v64)$/i;
+const localPeers = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+// A ROM copied onto the host is available to its local launcher only.
+app.use('/api/n64-roms', (req, res, next) => {
+  if (!localPeers.has(req.socket.remoteAddress) || !localHosts.has(req.hostname)) {
+    return res.sendStatus(403);
+  }
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+app.get('/api/n64-roms', async (_req, res, next) => {
+  try {
+    const entries = await fs.promises.readdir(N64_ROMS_DIR, { withFileTypes: true });
+    res.json(entries.filter(entry => entry.isFile() && romExtension.test(entry.name))
+      .map(entry => entry.name).sort((a, b) => a.localeCompare(b)));
+  } catch (error) {
+    if (error.code === 'ENOENT') return res.json([]);
+    next(error);
+  }
+});
+
+app.get('/api/n64-roms/file', async (req, res, next) => {
+  const name = req.query.name;
+  if (typeof name !== 'string' || /[/\\]/.test(name) || !romExtension.test(name)) {
+    return res.sendStatus(400);
+  }
+  const file = path.join(N64_ROMS_DIR, name);
+  try {
+    const info = await fs.promises.lstat(file);
+    if (!info.isFile()) return res.sendStatus(404);
+    if (info.size > 64 * 1024 * 1024) return res.sendStatus(413);
+    res.sendFile(file, { cacheControl: false }, error => {
+      if (error && !res.headersSent) next(error);
+    });
+  } catch (error) {
+    if (error.code === 'ENOENT') return res.sendStatus(404);
+    next(error);
+  }
+});
+
 /**
  * Discover games from disk rather than a hardcoded list: a game is any folder
  * under games/ with an index.html. Dropping in a new folder is the whole
