@@ -268,6 +268,8 @@ body.wheel-mode::before {content:'';position:fixed;inset:0;background:#10141c;po
 .n64-mode #btn-b::after {content:'ITEM';}
 .n64-mode #btn-plus::after {content:'START';}
 .n64-mode .dp.r::before {content:none;}
+#pointer-tools{display:flex;justify-content:center;gap:5px;margin:4px 0}
+#pointer-tools button{border:1px solid #708193;border-radius:5px;background:#dce7f1;color:#152635;font:600 10px system-ui;padding:2px 4px;min-height:28px;touch-action:manipulation}
 </style>
 </head>
 <body>
@@ -315,6 +317,12 @@ body.wheel-mode::before {content:'';position:fixed;inset:0;background:#10141c;po
       </div>
 
       <div class="sp"></div>
+      <div id="pointer-tools" aria-label="Pointer tools">
+        <button type="button" id="pointer-slower" aria-label="Decrease pointer speed">Speed −</button>
+        <button type="button" id="pointer-faster" aria-label="Increase pointer speed">Speed +</button>
+        <button type="button" id="pointer-center">Center</button>
+        <button type="button" id="pointer-debug">Debug</button>
+      </div>
       <div id="leds" class="seek"><i></i><i></i><i></i><i></i></div>
     </div>
   </div>

@@ -11,10 +11,16 @@
 #motion-players{display:grid;grid-template-columns:repeat(2,minmax(110px,1fr));gap:8px;list-style:none;padding:0;margin:0}
 #motion-players li{display:grid;gap:3px;padding:6px 8px;border:1px solid #536782;border-radius:5px}
 #motion-players meter{width:100%;accent-color:#76bfff}
+#saved-roms{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0;max-height:34vh;overflow:auto;padding:5px}
+.rom-tile{min-height:54px;text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.phone-hover{outline:3px solid #76bfff;outline-offset:1px}
+#n64-hand{position:fixed;left:0;top:0;width:62px;height:62px;pointer-events:none;z-index:1000;filter:drop-shadow(0 2px 3px #091226)}
+#n64-debug{position:fixed;bottom:8px;left:8px;margin:0;padding:7px;background:#101828;color:#fff;font:13px monospace;z-index:1001;pointer-events:none}
+#pointer-speed{font-size:13px}
 </style></head><body>
-<header><a href="/">Games</a><button id="change">Change ROM</button><button id="center">Recenter</button><label>Motion <input id="motion" type="checkbox" checked></label><label>Tilt sensitivity <input id="sensitivity" type="range" min="25" max="200" step="5" value="100"> <output id="sensitivity-value" for="sensitivity">100%</output></label><span id="status" role="status">Pair phone from launcher</span></header>
+<header><a href="/" data-phone-action>Games</a><button id="change" data-phone-action>Change ROM</button><button id="center">Recenter</button><label>Motion <input id="motion" type="checkbox" checked></label><label>Tilt sensitivity <input id="sensitivity" type="range" min="25" max="200" step="5" value="100"> <output id="sensitivity-value" for="sensitivity">100%</output></label><output id="pointer-speed" hidden></output><span id="status" role="status">Pair phone from launcher</span></header>
 <details id="motion-panel">
-<summary>Motion controls</summary>
+<summary data-phone-action>Motion controls</summary>
 <div class="motion-content">
   <img id="motion-qr" width="112" height="112" alt="OpenWii phone pairing QR code" hidden>
   <div id="motion-help">
@@ -25,7 +31,9 @@
   <ul id="motion-players" aria-label="Player steering"></ul>
 </div>
 </details>
-<section id="setup"><h1>Nintendo 64</h1><p>Choose a local N64 ROM you are entitled to use. No ROMs are included or uploaded.</p><input id="rom" type="file" accept=".z64,.n64,.v64,application/octet-stream"><p id="rom-folder"><label>ROM folder <select id="saved-rom"><option value="">Choose a ROM</option></select></label> <button type="button" id="load-rom" disabled>Load ROM</button> <button type="button" id="refresh-roms">Refresh list</button></p><p>Put ROMs in <code>openwii/roms/n64/</code> on the host, or use the file picker above.</p><p id="error" role="alert"></p><p>Pair your phone with OpenWii's launcher QR. Hold the phone sideways with the screen facing mostly up. Press Recenter or the phone’s minus button, then hold it level until your player shows Ready. Dip the right end to turn right and the left end to turn left. In Mario Kart 64, 2 accelerates, 1 brakes, A drifts, B uses an item, and + opens the pause menu.</p></section>
+<section id="setup"><h1>Nintendo 64</h1><p>Choose a local N64 ROM you are entitled to use. No ROMs are included or uploaded.</p><input id="rom" type="file" accept=".z64,.n64,.v64,application/octet-stream"><div id="rom-folder"><button type="button" id="refresh-roms" data-phone-action>Refresh ROM list</button><p id="rom-list-status"></p><div id="saved-roms" aria-label="Saved N64 games"></div></div><p>Put ROMs in <code>openwii/roms/n64/</code> on the host. Point Player 1’s remote at a game and press A, or browse with the D-pad and press A. You can also use the file picker above.</p><p id="error" role="alert"></p><p>Pair your phone with OpenWii's launcher QR. Hold the phone sideways with the screen facing mostly up. Press Recenter or the phone’s minus button, then hold it level until your player shows Ready. Dip the right end to turn right and the left end to turn left. In Mario Kart 64, 2 accelerates, 1 brakes, A drifts, B uses an item, and + opens the pause menu.</p></section>
 <div id="game" hidden></div>
+<img id="n64-hand" src="/assets/hand-p1.png" alt="" hidden>
+<pre id="n64-debug" hidden></pre>
 <script src="/socket.io/socket.io.js"></script><script type="module" src="./game.js"></script>
 </body></html>

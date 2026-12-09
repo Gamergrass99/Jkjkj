@@ -448,8 +448,21 @@ onPress(els.btnPlus, () => socket.emit('command', { type: 'speed', factor: 1.12 
 onPress(els.btn1, () => socket.emit('command', { type: 'recentre' }), 8);
 onPress(els.btn2, () => els.sheet.classList.toggle('open'), 8);
 onPress(els.power, () => speakerTalk(250), [5, 30, 10]);
-for (const dp of document.querySelectorAll('.dp')) {
-  if (dp.tagName === 'BUTTON') onPress(dp, () => {}, 6);
+for (const [direction, key] of [['up', 'u'], ['down', 'd'], ['left', 'l'], ['right', 'r']]) {
+  const button = document.querySelector('.dp.' + key);
+  onPress(button, () => socket.emit('command', { type: 'menu-direction', direction }), 6);
+}
+
+for (const [id, command] of [
+  ['pointer-slower', { type: 'speed', factor: 1 / 1.12 }],
+  ['pointer-faster', { type: 'speed', factor: 1.12 }],
+  ['pointer-center', { type: 'recentre' }],
+  ['pointer-debug', { type: 'debug' }],
+]) {
+  $(id).addEventListener('click', () => {
+    socket.emit('command', command);
+    buzz(6);
+  });
 }
 
 // A short renewable profile lease prevents a closed game leaving a phone in

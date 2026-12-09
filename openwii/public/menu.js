@@ -604,9 +604,15 @@ const link = new GameLink({
     inp.pointer.update(sample, dt, now);
   },
   onCommand: (cmd, slot) => {
-    if (cmd.type === 'button' && cmd.button === 'A') pressA(slot);
+    if (cmd.type === 'button' && cmd.button === 'A') {
+      pressA(slot, (slot === 0 && keyTile) || inputFor(slot).hover);
+    } else if (slot === 0 && cmd.type === 'menu-direction') {
+      const keys = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
+      if (Object.hasOwn(keys, cmd.direction)) moveKeyTile(keys[cmd.direction]);
+    }
     else if (cmd.type === 'button' && cmd.button === 'B') pressB();
     else if (cmd.type === 'calibrate' || cmd.type === 'recentre') quickRecentre(slot);
+    else if (cmd.type === 'debug') $('debug').classList.toggle('on');
     else if (cmd.type === 'speed') {
       const p = inputFor(slot).pointer;
       p.sensitivity = clamp(p.sensitivity * (cmd.factor || 1), 0.2, 6);
@@ -692,6 +698,7 @@ function showSpeed(slot = 0) {
 }
 
 function quickRecentre(slot = 0) {
+  if (slot === 0) keyTile = null;
   ensureAudio();
   inputFor(slot).pointer.recentre();
   audio.play('menu-select');

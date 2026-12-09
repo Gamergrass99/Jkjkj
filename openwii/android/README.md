@@ -84,3 +84,5 @@ Open the HTTPS launcher URL printed by the server and choose Nintendo 64. Pair p
 Third-party runtime and source: https://github.com/EmulatorJS/EmulatorJS/tree/v4.2.3 ; core source: https://github.com/libretro/mupen64plus-libretro-nx ; RetroArch WebAssembly build tooling: https://github.com/EmulatorJS/build ; preserve upstream licenses and provide corresponding source when redistributing the generated APK.
 
 On the Node.js host, copy your ROMs into `openwii/roms/n64/` and open the launcher using the localhost URL. In Nintendo 64, choose a file from **ROM folder**. Use **Refresh list** after copying new files. This folder is gitignored, and the server only serves it to the local host.
+
+For phone-only N64 setup, use Player 1's OpenWii pointer or D-pad and press **A** on a ROM tile. The phone switches to wheel controls when the ROM starts. Copy ROMs to the folder first so the host does not need to open the system file picker.

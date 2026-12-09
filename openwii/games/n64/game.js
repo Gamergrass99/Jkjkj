@@ -1,7 +1,10 @@
 import { GameLink } from '../../core/net.js';
 import { WheelInput } from '../mario-kart/input.js';
+import { RomMenuPointer } from './menu-pointer.js';
 import { BUTTONS, steeringInputs, isRomHeader } from './logic.js';
 const $ = id => document.getElementById(id);
+const menuPointer = new RomMenuPointer($('n64-hand'), $('pointer-speed'), $('n64-debug'));
+window.addEventListener('resize', () => menuPointer.resize());
 const players = Array.from({ length: 4 }, () => ({
   wheel: new WheelInput(), captureUntil: -Infinity, lastButtons: -Infinity,
   buttons: {}, sent: new Map(),
@@ -12,6 +15,7 @@ const remote = new GameLink({
     const player = Number.isInteger(slot) && players[slot];
     if (!player || document.hidden) return;
     const now = performance.now();
+    if (!loading && slot === 0) menuPointer.sample(sample, now);
     if (!player.wheel.sample(sample, now, {
       canCapture: !active || !player.wheel.ref || now < player.captureUntil,
     })) return;
@@ -23,8 +27,24 @@ const remote = new GameLink({
   onCommand(command, slot) {
     const player = Number.isInteger(slot) && players[slot];
     if (!player) return;
-    if (command.type === 'home' && slot === 0) location.href = '/';
-    if (command.type === 'calibrate' || command.type === 'recentre') recenter(player);
+    if (command.type === 'calibrate' || command.type === 'recentre') {
+      recenter(player);
+      if (slot === 0) menuPointer.center();
+    }
+    if (slot === 0) {
+      if (command.type === 'speed') menuPointer.changeSpeed(command.factor, performance.now());
+      if (command.type === 'debug') $('n64-debug').hidden = !$('n64-debug').hidden;
+      const pressed = command.type === 'button' && command.pressed !== false;
+      if (command.type === 'home' || (!loading && pressed && command.button === 'B')) {
+        location.href = '/';
+        return;
+      }
+      if (!loading && pressed && (command.button === 'A' || command.button === '2')) {
+        menuPointer.select(performance.now());
+        return;
+      }
+      if (!loading && command.type === 'menu-direction') menuPointer.move(command.direction);
+    }
     if (command.type === 'buttons') {
       player.buttons = command.buttons || {};
       player.lastButtons = performance.now();
@@ -49,7 +69,10 @@ function recenter(player) {
   player.wheel.reset();
   player.captureUntil = performance.now() + 10000;
 }
-function recenterAll() { players.forEach(recenter); }
+function recenterAll() {
+  players.forEach(recenter);
+  menuPointer.center();
+}
 $('center').onclick = recenterAll;
 const sensitivity = $('sensitivity');
 const sensitivityValue = $('sensitivity-value');
@@ -68,7 +91,9 @@ sensitivity.addEventListener('input', () => {
 });
 
 $('change').onclick = () => location.reload();
-function profile() { remote.feedback({ type: 'controller-profile', profile: 'n64' }); }
+function profile() {
+  remote.feedback({ type: 'controller-profile', profile: active ? 'n64' : 'default' });
+}
 profile();
 const lease = setInterval(profile, 1000);
 
@@ -125,6 +150,7 @@ function send(slot, id, value) {
   else sent.delete(id);
 }
 function release(slot) {
+  if (slot === 0) menuPointer.reset();
   const player = players[slot];
   for (const id of player.sent.keys()) send(slot, id, 0);
   player.sent.clear();
@@ -134,26 +160,30 @@ function release(slot) {
 }
 function releaseAll() { players.forEach((_, slot) => release(slot)); }
 function frame(now) {
+  menuPointer.update(now, !loading && !document.hidden);
   const connected = [];
+  const steering = [];
   const motion = $('motion').checked;
   players.forEach((player, slot) => {
     const { live, steer } = player.wheel.read(now);
     if (live) connected.push('P' + (slot + 1) + (player.wheel.armed ? ' ready' : ' level phone'));
     const inputs = steeringInputs(motion && !document.hidden ? steer : 0, sensitivity.valueAsNumber / 100);
     for (const [id, value] of Object.entries(inputs)) send(slot, Number(id), value);
-    if (panel.open) {
+    if (panel.open || !$('n64-debug').hidden) {
       const { label, meter, name } = playerMeters[slot];
       const state = !live ? 'Waiting' : !motion ? 'Motion off' : player.wheel.armed ? 'Ready' : 'Level phone';
       const text = name + ' · ' + state;
       if (label.textContent !== text) label.textContent = text;
       const percent = Math.round((inputs[16] - inputs[17]) * 100 / 32767);
       if (meter.value !== percent) meter.value = percent;
+      steering.push('P' + (slot + 1) + ': ' + state + ' ' + percent + '%');
     }
     const buttonsLive = !document.hidden && now - player.lastButtons < 650;
     for (const [name, id] of Object.entries(BUTTONS)) {
       send(slot, id, Number(buttonsLive && player.buttons[name] === true));
     }
   });
+  if (!$('n64-debug').hidden) $('n64-debug').textContent += '\n' + steering.join(' · ');
   const status = connected.length ? connected.join(', ') + ' connected' : 'Scan the launcher QR to pair phones';
   if ($('status').textContent !== status) $('status').textContent = status;
   requestAnimationFrame(frame);
@@ -179,7 +209,11 @@ async function loadRom(file) {
       EJS_player:'#game', EJS_core:'mupen64plus_next', EJS_gameUrl:romUrl,
       EJS_gameName:file.name, EJS_pathtodata:new URL('./data/',location.href).href,
       EJS_threads:false, EJS_startOnLoaded:true, EJS_disableAutoLang:false,
-      EJS_onGameStart:()=>{active=true;players.forEach(player => player.sent.clear());}
+      EJS_onGameStart: () => {
+        active = true;
+        players.forEach(player => player.sent.clear());
+        profile();
+      }
     });
     const loader=document.createElement('script');
     loader.src=window.EJS_pathtodata+'loader.js';
@@ -193,35 +227,14 @@ async function loadRom(file) {
 }
 
 $('rom').addEventListener('change', event => loadRom(event.target.files?.[0]));
-const savedRom = $('saved-rom');
-const loadButton = $('load-rom');
-savedRom.addEventListener('change', () => { loadButton.disabled = !savedRom.value; });
+const romList = $('saved-roms');
+const romStatus = $('rom-list-status');
+let fetchingRom = false;
 
-async function refreshRoms() {
-  try {
-    const response = await fetch('/api/n64-roms');
-    if (response.status === 403) {
-      $('rom-folder').hidden = true;
-      return;
-    }
-    if (!response.ok) throw new Error('Could not read the ROM folder.');
-    const names = await response.json();
-    const selected = savedRom.value;
-    savedRom.replaceChildren(new Option(names.length ? 'Choose a ROM' : 'ROM folder is empty', ''));
-    for (const name of names) savedRom.add(new Option(name, name));
-    savedRom.value = names.includes(selected) ? selected : '';
-    loadButton.disabled = !savedRom.value;
-    $('error').textContent = '';
-  } catch (error) {
-    $('error').textContent = error.message;
-  }
-}
-
-$('refresh-roms').addEventListener('click', refreshRoms);
-loadButton.addEventListener('click', async () => {
-  const name = savedRom.value;
-  if (!name || loading) return;
-  loadButton.disabled = true;
+async function loadSavedRom(name) {
+  if (loading || fetchingRom) return;
+  fetchingRom = true;
+  romStatus.textContent = 'Opening ' + name + '…';
   try {
     const response = await fetch('/api/n64-roms/file?name=' + encodeURIComponent(name));
     if (!response.ok) throw new Error('Could not open that ROM. Check it is still in the folder and under 64 MiB.');
@@ -229,7 +242,36 @@ loadButton.addEventListener('click', async () => {
   } catch (error) {
     $('error').textContent = error.message;
   } finally {
-    loadButton.disabled = !savedRom.value;
+    fetchingRom = false;
+    romStatus.textContent = '';
   }
-});
+}
+
+async function refreshRoms() {
+  try {
+    const response = await fetch('/api/n64-roms');
+    if (response.status === 403) {
+      $('refresh-roms').hidden = true;
+      romStatus.textContent = 'Open the localhost launcher to browse the ROM folder.';
+      return;
+    }
+    if (!response.ok) throw new Error('Could not read the ROM folder.');
+    const names = await response.json();
+    romList.replaceChildren();
+    for (const name of names) {
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = 'rom-tile';
+      tile.dataset.phoneAction = '';
+      tile.textContent = name;
+      tile.addEventListener('click', () => loadSavedRom(name));
+      romList.append(tile);
+    }
+    romStatus.textContent = names.length ? '' : 'ROM folder is empty.';
+  } catch (error) {
+    romStatus.textContent = error.message;
+  }
+}
+
+$('refresh-roms').addEventListener('click', refreshRoms);
 refreshRoms();
