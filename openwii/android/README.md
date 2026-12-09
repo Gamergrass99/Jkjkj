@@ -68,8 +68,17 @@ cat android/asset-parts/stadium-source.glb.part-* > assets/mario-kart/stadium-so
 
 ## N64 channel (experimental)
 
-The Android build downloads a pinned EmulatorJS 4.2.3 runtime and non-threaded Mupen64Plus-Next core into its generated assets. No ROMs are shipped. Select a local .z64, .n64 or .v64 file (up to 64 MiB) using Android's document picker. The selected ROM is read locally through a blob URL. Gameplay is intended to work without internet; upstream may attempt a version check. Pair a phone using the existing QR before entering Nintendo 64. Select your grip and recenter with the host button or remote minus. Tilt maps to the analog stick with a 4° dead zone and 35° full deflection. Remote A/B map to N64 A/B, 1 to Z, 2 to Start, D-pad to D-pad; other buttons are available in the emulator's touch/keyboard controls. Motion is player 1 only. The emulator uses a version-pinned internal input API; verify on actual devices before relying on it.
+The Android build downloads a pinned EmulatorJS 4.2.3 runtime and non-threaded Mupen64Plus-Next core into its generated assets. No ROMs are shipped. Select a local .z64, .n64 or .v64 file (up to 64 MiB) using Android's document picker. The selected ROM is read locally through a blob URL. Gameplay is intended to work without internet; upstream may attempt a version check. Pair a phone using the existing QR before entering Nintendo 64. Select your grip and recenter with the host button or remote minus. Tilt maps to the analog stick with a 4° dead zone and 35° full deflection. Remote A/B map to N64 A/B, 1 to Z, 2 to Start, D-pad to D-pad; other buttons are available in the emulator's touch/keyboard controls. Each paired phone controls its assigned N64 port (P1–P4), with independent tilt calibration. In Mario Kart 64, pick a multiplayer mode on the shared host screen. The emulator uses a version-pinned internal input API; verify on actual devices before relying on it.
 
-For desktop development from openwii/: `bash android/fetch-n64.sh games/n64/data`. Do not commit generated runtime data. Run motion tests with `node --test games/n64/logic.test.mjs` (Node 22).
+For the Node.js web version, run these commands from `openwii/`:
+
+```sh
+npm ci
+bash android/fetch-n64.sh games/n64/data
+npm start
+```
+
+Open the HTTPS launcher URL printed by the server and choose Nintendo 64. Pair phones via the launcher QR on the same local network.
+ Do not commit generated runtime data. Run motion tests with `node --test games/n64/logic.test.mjs` (Node 22).
 
 Third-party runtime and source: https://github.com/EmulatorJS/EmulatorJS/tree/v4.2.3 ; core source: https://github.com/libretro/mupen64plus-libretro-nx ; RetroArch WebAssembly build tooling: https://github.com/EmulatorJS/build ; preserve upstream licenses and provide corresponding source when redistributing the generated APK.
