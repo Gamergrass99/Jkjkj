@@ -1,13 +1,30 @@
 import { GameLink } from '../../core/net.js';
 import { WheelInput } from '../mario-kart/input.js';
 import { RomMenuPointer } from './menu-pointer.js';
-import { BUTTONS, XBOX_BUTTONS, XBOX_C_BUTTONS, steeringInputs, isRomHeader, romGraphicsOptions } from './logic.js';
+import { BUTTONS, XBOX_BUTTONS, XBOX_C_BUTTONS, steeringInputs, isRomHeader, romGraphicsOptions, performanceOptions } from './logic.js';
 const $ = id => document.getElementById(id);
 const androidHost = navigator.userAgent.includes(' OpenWiiAndroid');
 if (androidHost) $('rom-folder-help').textContent = 'Imported ROMs appear here.';
 
 const menuPointer = new RomMenuPointer($('n64-hand'), $('pointer-speed'), $('n64-debug'));
 window.addEventListener('resize', () => menuPointer.resize());
+const graphicsMode = $('graphics-mode');
+const graphicsKey = 'openwii.n64.graphics';
+try {
+  if (localStorage.getItem(graphicsKey) === 'standard') graphicsMode.value = 'standard';
+} catch { /* Storage may be disabled. */ }
+graphicsMode.addEventListener('change', () => {
+  try { localStorage.setItem(graphicsKey, graphicsMode.value); } catch { /* Optional preference. */ }
+});
+
+const buttonIds = [...new Set([...Object.values(BUTTONS), ...Object.values(XBOX_BUTTONS)])];
+const wiiButtons = Object.entries(BUTTONS);
+const xboxButtons = Object.entries(XBOX_BUTTONS);
+const xboxCButtons = Object.entries(XBOX_C_BUTTONS);
+const debugOutput = $('n64-debug');
+const motionEnabled = $('motion');
+const statusOutput = $('status');
+let lastStatusAt = -Infinity;
 const players = Array.from({ length: 4 }, () => ({
   wheel: new WheelInput(), captureUntil: -Infinity, lastButtons: -Infinity,
   buttons: {}, sent: new Map(), xbox: null,
@@ -181,10 +198,14 @@ function frame(now) {
   menuPointer.update(now, !loading && !document.hidden);
   const connected = [];
   const steering = [];
-  const motion = $('motion').checked;
+  const motion = motionEnabled.checked;
+  const debugVisible = !debugOutput.hidden;
+  const refreshStatus = now - lastStatusAt >= 100;
+  const showSteering = panel.open || debugVisible;
+  if (refreshStatus) lastStatusAt = now;
   players.forEach((player, slot) => {
     const { live, steer } = player.wheel.read(now);
-    if (live) connected.push('P' + (slot + 1) + (player.wheel.armed ? ' ready' : ' level phone'));
+    if (refreshStatus && live) connected.push('P' + (slot + 1) + (player.wheel.armed ? ' ready' : ' level phone'));
     const xbox = player.xbox;
     const xboxLive = xbox && !document.hidden && now - xbox.at < 500;
     const inputs = xbox
@@ -194,29 +215,34 @@ function frame(now) {
     const y = xboxLive ? xbox.y * 32767 : 0;
     send(slot, 18, Math.max(0, Math.round(y)));
     send(slot, 19, Math.max(0, Math.round(-y)));
-    if (panel.open || !$('n64-debug').hidden) {
+    if (showSteering) {
       const { label, meter, name } = playerMeters[slot];
       const state = !live ? 'Waiting' : !motion ? 'Motion off' : player.wheel.armed ? 'Ready' : 'Level phone';
       const text = name + ' · ' + state;
       if (label.textContent !== text) label.textContent = text;
       const percent = Math.round((inputs[16] - inputs[17]) * 100 / 32767);
       if (meter.value !== percent) meter.value = percent;
-      steering.push('P' + (slot + 1) + ': ' + state + ' ' + percent + '%');
+      if (debugVisible) steering.push('P' + (slot + 1) + ': ' + state + ' ' + percent + '%');
     }
     const buttonsLive = !document.hidden && now - player.lastButtons < 650;
-    const mapping = xbox ? XBOX_BUTTONS : BUTTONS;
-    const digital = new Set();
-    for (const [name, id] of Object.entries(mapping)) {
-      if (buttonsLive && player.buttons[name] === true) digital.add(id);
+    if (!buttonsLive && !player.sent.size) return;
+    const mapping = xbox ? xboxButtons : wiiButtons;
+    let digital = 0;
+    if (buttonsLive) {
+      for (const [name, id] of mapping) {
+        if (player.buttons[name] === true) digital |= 1 << id;
+      }
     }
-    for (const id of [0, 1, 3, 4, 5, 6, 7, 10, 11, 12]) send(slot, id, Number(digital.has(id)));
-    for (const [name, id] of Object.entries(XBOX_C_BUTTONS)) {
+    for (const id of buttonIds) send(slot, id, (digital >> id) & 1);
+    for (const [name, id] of xboxCButtons) {
       send(slot, id, xbox && buttonsLive && player.buttons[name] === true ? 32767 : 0);
     }
   });
-  if (!$('n64-debug').hidden) $('n64-debug').textContent += '\n' + steering.join(' · ');
-  const status = connected.length ? connected.join(', ') + ' connected' : 'Scan the launcher QR to pair phones';
-  if ($('status').textContent !== status) $('status').textContent = status;
+  if (debugVisible) debugOutput.textContent += '\n' + steering.join(' · ');
+  if (refreshStatus) {
+    const status = connected.length ? connected.join(', ') + ' connected' : 'Scan the launcher QR to pair phones';
+    if (statusOutput.textContent !== status) statusOutput.textContent = status;
+  }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -246,7 +272,7 @@ async function loadRom(file, persist = false) {
     Object.assign(window,{
       EJS_player:'#game', EJS_core:'mupen64plus_next', EJS_gameUrl:romUrl,
       EJS_gameName:file.name, EJS_pathtodata:new URL('./data/',location.href).href,
-      EJS_defaultOptions: romGraphicsOptions(header),
+      EJS_defaultOptions: { ...performanceOptions(graphicsMode.value), ...romGraphicsOptions(header) },
       EJS_threads:false, EJS_startOnLoaded:true, EJS_disableAutoLang:true,
       EJS_onGameStart: () => {
         active = true;

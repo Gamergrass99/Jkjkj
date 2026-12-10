@@ -12,6 +12,16 @@ export const XBOX_BUTTONS = Object.freeze({
 });
 export const XBOX_C_BUTTONS = Object.freeze({ xboxX: 20, xboxY: 23 });
 
+const PERFORMANCE_OPTIONS = Object.freeze({
+  'mupen64plus-43screensize': '320x240',
+  'mupen64plus-aspect': '4:3',
+  'mupen64plus-EnableNativeResFactor': '1',
+});
+
+export function performanceOptions(mode) {
+  return mode === 'performance' ? PERFORMANCE_OPTIONS : undefined;
+}
+
 export function steeringInputs(steer, sensitivity = 1) {
   const axis = Math.round(clamp(steer * sensitivity, -1, 1) * 32767);
   return { 16: Math.max(0, axis), 17: Math.max(0, -axis) };

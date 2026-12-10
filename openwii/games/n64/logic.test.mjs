@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WheelInput } from '../mario-kart/input.js';
-import { BUTTONS, steeringInputs, isRomHeader, romGraphicsOptions } from './logic.js';
+import { BUTTONS, steeringInputs, isRomHeader, romGraphicsOptions, performanceOptions } from './logic.js';
 
 test('original OpenWii wheel calibrates, steers in both directions, and goes neutral on signal loss', () => {
   const wheel = new WheelInput();
@@ -40,4 +40,12 @@ test('Mario Kart menu uses legacy blending in each ROM byte order', () => {
   }
   header.fill(0, 0x20);
   assert.equal(romGraphicsOptions(header), undefined);
+});
+
+test('performance mode reduces the render workload without changing timing', () => {
+  assert.equal(performanceOptions('standard'), undefined);
+  const options = performanceOptions('performance');
+  assert.equal(options['mupen64plus-43screensize'], '320x240');
+  assert.equal(options['mupen64plus-EnableNativeResFactor'], '1');
+  assert.equal(options['mupen64plus-Framerate'], undefined);
 });
