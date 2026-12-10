@@ -23,6 +23,27 @@ function certificate(publicKey, name, days) {
   return cert;
 }
 
+function serverExtensions(ips) {
+  return [
+    { name: 'basicConstraints', cA: false, critical: true },
+    { name: 'keyUsage', digitalSignature: true, keyEncipherment: true, critical: true },
+    { name: 'extKeyUsage', serverAuth: true },
+    { name: 'subjectAltName', altNames: [
+      { type: 2, value: 'localhost' },
+      ...['127.0.0.1', ...ips].map((ip) => ({ type: 7, ip })),
+    ] },
+  ];
+}
+
+function createLocalCertificate(ips) {
+  const keys = keyPair();
+  const cert = certificate(keys.publicKey, 'openwii.local', 365);
+  cert.setIssuer(cert.subject.attributes);
+  cert.setExtensions(serverExtensions(ips));
+  cert.sign(pki.privateKeyFromPem(keys.privateKey), md.sha256.create());
+  return { key: keys.privateKey, cert: pki.certificateToPem(cert) };
+}
+
 function createIdentity(stateDir) {
   const rootPath = path.join(stateDir, 'identity.json');
   const downloadPath = path.join(stateDir, 'OpenWii-LAN-CA.crt');
@@ -52,19 +73,11 @@ function createIdentity(stateDir) {
     issue(ips) {
       const cert = certificate(leaf.publicKey, 'OpenWii LAN', 30);
       cert.setIssuer(issuer.subject.attributes);
-      cert.setExtensions([
-        { name: 'basicConstraints', cA: false, critical: true },
-        { name: 'keyUsage', digitalSignature: true, keyEncipherment: true, critical: true },
-        { name: 'extKeyUsage', serverAuth: true },
-        { name: 'subjectAltName', altNames: [
-          { type: 2, value: 'localhost' },
-          ...['127.0.0.1', ...ips].map((ip) => ({ type: 7, ip })),
-        ] },
-      ]);
+      cert.setExtensions(serverExtensions(ips));
       cert.sign(signingKey, md.sha256.create());
       return { key: leaf.privateKey, cert: pki.certificateToPem(cert) + root.cert };
     },
   };
 }
 
-module.exports = { createIdentity };
+module.exports = { createIdentity, createLocalCertificate };

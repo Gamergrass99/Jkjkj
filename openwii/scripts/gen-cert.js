@@ -9,7 +9,7 @@
  * you just have to click through the browser warning once on the phone.
  */
 
-const { execFileSync } = require('child_process');
+const { X509Certificate, createPrivateKey, randomUUID } = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -29,58 +29,51 @@ function localAddresses() {
   return out;
 }
 
-/** Does the existing cert still cover every address we're about to serve on? */
-function certCoversCurrentIps(quiet) {
+function readCertificate(ips) {
   try {
-    const text = execFileSync('openssl', ['x509', '-in', CRT_PATH, '-noout', '-ext', 'subjectAltName'], {
-      encoding: 'utf8',
-    });
-    const missing = localAddresses().filter((ip) => !text.includes(ip));
-    if (missing.length && !quiet) {
-      console.log(`[cert] regenerating — cert predates current address ${missing.join(', ')}`);
-    }
-    return missing.length === 0;
+    const key = fs.readFileSync(KEY_PATH);
+    const cert = fs.readFileSync(CRT_PATH);
+    const x509 = new X509Certificate(cert);
+    const now = Date.now();
+    if (Date.parse(x509.validFrom) > now || Date.parse(x509.validTo) <= now) return null;
+    if (!x509.checkHost('localhost') || !x509.checkIP('127.0.0.1')
+        || !ips.every(ip => x509.checkIP(ip))) return null;
+    if (!x509.checkPrivateKey(createPrivateKey(key))) return null;
+    return { key, cert };
   } catch {
-    return false;
+    return null;
+  }
+}
+
+function writeCertificateFile(target, contents) {
+  const temp = target + '.' + randomUUID() + '.tmp';
+  try {
+    fs.writeFileSync(temp, contents, { flag: 'wx', mode: 0o600 });
+    fs.renameSync(temp, target);
+  } finally {
+    fs.rmSync(temp, { force: true });
   }
 }
 
 function ensureCert({ quiet = false } = {}) {
-  // A cert pinned to an old DHCP lease still loads, but the phone then hits a
-  // NAME_INVALID error that looks nothing like "self-signed" — so check the
-  // SANs rather than just the file's existence.
-  if (fs.existsSync(KEY_PATH) && fs.existsSync(CRT_PATH) && certCoversCurrentIps(quiet)) {
-    return { key: fs.readFileSync(KEY_PATH), cert: fs.readFileSync(CRT_PATH) };
-  }
-
-  fs.mkdirSync(CERT_DIR, { recursive: true });
-
   const ips = localAddresses();
-  const altNames = ['DNS:localhost', 'IP:127.0.0.1', ...ips.map((ip) => `IP:${ip}`)].join(',');
+  const existing = readCertificate(ips);
+  if (existing) return existing;
 
   try {
-    execFileSync(
-      'openssl',
-      [
-        'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
-        '-keyout', KEY_PATH,
-        '-out', CRT_PATH,
-        '-days', '825',
-        '-subj', '/CN=openwii.local',
-        '-addext', `subjectAltName=${altNames}`,
-      ],
-      { stdio: 'ignore' }
-    );
-  } catch (err) {
+    fs.mkdirSync(CERT_DIR, { recursive: true });
+    const tls = require('./android-tls').createLocalCertificate(ips);
+    writeCertificateFile(KEY_PATH, tls.key);
+    writeCertificateFile(CRT_PATH, tls.cert);
+    if (!quiet) console.log('[cert] generated HTTPS certificate for', ['localhost', ...ips].join(', '));
+    return tls;
+  } catch (error) {
     if (!quiet) {
-      console.error('[cert] openssl failed — falling back to plain HTTP.');
-      console.error('[cert]', err.message);
+      console.error('[cert] Could not generate HTTPS certificate. Starting in HTTP mode.');
+      console.error('[cert]', error.message);
     }
     return null;
   }
-
-  if (!quiet) console.log(`[cert] generated self-signed cert for ${altNames}`);
-  return { key: fs.readFileSync(KEY_PATH), cert: fs.readFileSync(CRT_PATH) };
 }
 
 module.exports = { ensureCert, localAddresses, CERT_DIR };
