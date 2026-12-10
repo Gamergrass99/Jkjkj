@@ -38,8 +38,6 @@ let xboxMode = false;
 const layoutKey = 'openwii.n64.controllerLayout';
 let preferXbox = false;
 try { preferXbox = localStorage.getItem(layoutKey) === 'xbox'; } catch { /* Optional preference. */ }
-let xboxPointer = null;
-let xboxX = 0, xboxY = 0;
 let wheelModeUntil = 0;
 const heldButtons = {};
 const heldPointers = new Map();
@@ -526,16 +524,19 @@ socket.on('feedback', msg => {
   }
   if (msg.type === 'controller-profile' && msg.profile === 'default') setWheelMode(false);
 });
-const xboxStick = $('xbox-stick');
+const xboxSticks = ['xbox-stick', 'xbox-right-stick'].map(id => ({
+  element: $(id), pointer: null, x: 0, y: 0,
+}));
 function sendXboxStick() {
   if (socket.connected && n64Mode) {
-    socket.emit('command', { type: 'xbox-stick', enabled: xboxMode, x: xboxX, y: xboxY });
+    const [left, right] = xboxSticks;
+    socket.emit('command', {
+      type: 'xbox-stick', enabled: xboxMode, x: left.x, y: left.y, rx: right.x, ry: right.y,
+    });
   }
 }
 function resetXboxStick() {
-  xboxPointer = null;
-  xboxX = xboxY = 0;
-  $('xbox-stick-knob').style.transform = '';
+  for (const stick of xboxSticks) releaseXboxStick(stick);
   if (xboxMode) sendXboxStick();
 }
 function setXboxMode(on) {
@@ -557,34 +558,56 @@ function selectLayout(useXbox) {
   setXboxMode(preferXbox && (!wheelMode || n64Mode));
   renderLayoutSwitch();
 }
-xboxLayoutButton.addEventListener('click', () => selectLayout(true));
-$('layout-wii').addEventListener('click', () => selectLayout(false));
+xboxLayoutButton.addEventListener('click', async () => {
+  selectLayout(true);
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen?.();
+    if (xboxMode) await screen.orientation?.lock?.('landscape');
+  } catch { /* Phones without orientation locking can rotate manually. */ }
+});
+$('layout-wii').addEventListener('click', () => {
+  selectLayout(false);
+  if (wheelMode) screen.orientation?.unlock?.();
+  else if (streaming) lockUpright();
+  else screen.orientation?.unlock?.();
+});
 setXboxMode(preferXbox);
 renderLayoutSwitch();
 $('xbox-back').addEventListener('click', () => {
   if (n64Mode) socket.emit('command', { type: 'home' });
   else socket.emit('command', { type: 'button', button: 'B' });
 });
-function moveXboxStick(event) {
-  if (!xboxMode || event.pointerId !== xboxPointer) return;
-  const bounds = xboxStick.getBoundingClientRect();
+function releaseXboxStick(stick) {
+  stick.pointer = null;
+  stick.x = stick.y = 0;
+  stick.element.firstElementChild.style.transform = '';
+}
+function moveXboxStick(stick, event) {
+  if (!xboxMode || event.pointerId !== stick.pointer) return;
+  const bounds = stick.element.getBoundingClientRect();
   const dx = (event.clientX - (bounds.left + bounds.width / 2)) / (bounds.width * 0.36);
   const dy = (event.clientY - (bounds.top + bounds.height / 2)) / (bounds.height * 0.36);
   const scale = Math.max(1, Math.hypot(dx, dy));
-  xboxX = dx / scale;
-  xboxY = dy / scale;
-  $('xbox-stick-knob').style.transform = `translate(${xboxX * 25}px, ${xboxY * 25}px)`;
+  stick.x = dx / scale;
+  stick.y = dy / scale;
+  stick.element.firstElementChild.style.transform = `translate(${stick.x * bounds.width * 0.25}px, ${stick.y * bounds.height * 0.25}px)`;
   sendXboxStick();
 }
-xboxStick.addEventListener('pointerdown', event => {
-  if (!xboxMode || xboxPointer !== null) return;
-  xboxPointer = event.pointerId;
-  xboxStick.setPointerCapture(event.pointerId);
-  moveXboxStick(event);
-});
-xboxStick.addEventListener('pointermove', moveXboxStick);
-for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  xboxStick.addEventListener(type, event => { if (event.pointerId === xboxPointer) resetXboxStick(); });
+for (const stick of xboxSticks) {
+  stick.element.addEventListener('pointerdown', event => {
+    if (!xboxMode || stick.pointer !== null) return;
+    stick.pointer = event.pointerId;
+    stick.element.setPointerCapture(event.pointerId);
+    moveXboxStick(stick, event);
+  });
+  stick.element.addEventListener('pointermove', event => moveXboxStick(stick, event));
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    stick.element.addEventListener(type, event => {
+      if (event.pointerId !== stick.pointer) return;
+      releaseXboxStick(stick);
+      sendXboxStick();
+    });
+  }
 }
 
 const wheelBindings = [[els.btnA, 'A'], [els.btnB, 'B'], [els.btn1, '1'], [els.btn2, '2'], [els.btnPlus, 'plus'],

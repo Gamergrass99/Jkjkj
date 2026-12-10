@@ -290,15 +290,49 @@ body:not(.wheel-mode) #app{padding-top:calc(max(8px,env(safe-area-inset-top)) + 
   transform:translate(-50%,-50%);
 }
 .xbox-mode #remote{display:none}
-.xbox-mode #xbox-pad{display:grid;align-content:center;gap:8px;margin:auto;width:min(460px,100%);padding:11px;border-radius:18px;background:#263341;color:white;touch-action:none}
-#xbox-pad button{min-height:32px;min-width:0;border:1px solid #637083;border-radius:8px;background:#36475b;color:white;font-weight:700;touch-action:none}
-.xbox-row{display:flex;justify-content:space-between;gap:7px}
-.xbox-cluster{display:grid;grid-template-columns:repeat(3,clamp(25px,9vw,36px));grid-template-rows:repeat(3,32px);gap:2px;justify-content:center}
-#xbox-pad .top{grid-area:1/2}#xbox-pad .left{grid-area:2/1}#xbox-pad .right{grid-area:2/3}#xbox-pad .bottom{grid-area:3/2}
+#xbox-pad{
+  --button-size:clamp(28px,9vh,43px);
+  --stick-size:clamp(62px,24vh,104px);
+}
+.xbox-mode #xbox-pad{
+  display:grid;gap:8px;margin:auto;width:min(660px,100%);padding:10px 14px 14px;
+  border:1px solid #546578;border-radius:26px;background:#263341;color:white;touch-action:none;
+}
+#xbox-pad button{
+  min-height:var(--button-size);min-width:0;border:1px solid #637083;border-radius:8px;
+  background:#36475b;color:white;font-weight:700;touch-action:none;
+}
+.xbox-shoulders,.xbox-top{display:flex;justify-content:space-between;gap:8px}
+.xbox-shoulders button{width:min(110px,24%);border-radius:12px}
+.xbox-center{display:flex;gap:8px}
+.xbox-center button{padding:0 8px}
+.xbox-controls{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.xbox-side{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:8px;justify-items:center}
+.xbox-cluster{
+  display:grid;grid-template-columns:repeat(3,var(--button-size));
+  grid-template-rows:repeat(3,var(--button-size));gap:2px;justify-content:center;
+}
+.xbox-dpad,#xbox-right-stick{margin-top:31px}
+#xbox-pad .top{grid-area:1/2}#xbox-pad .left{grid-area:2/1}
+#xbox-pad .right{grid-area:2/3}#xbox-pad .bottom{grid-area:3/2}
+.xbox-face button{border-radius:50%}
 #xbox-pad [data-xbox-button=xboxA]{background:#247548}#xbox-pad [data-xbox-button=xboxB]{background:#9b3d38}
 #xbox-pad [data-xbox-button=xboxX]{background:#265e96}#xbox-pad [data-xbox-button=xboxY]{background:#786616}
-#xbox-stick{width:clamp(62px,20vw,86px);height:clamp(62px,20vw,86px);border:2px solid #8796a5;background:#17212e;border-radius:50%;position:relative;touch-action:none;flex-shrink:0;align-self:center}
-#xbox-stick-knob{position:absolute;left:50%;top:50%;width:32px;height:32px;border-radius:50%;background:#b8c7d7;pointer-events:none;translate:-50% -50%}
+.xbox-stick{
+  width:var(--stick-size);height:var(--stick-size);border:2px solid #8796a5;
+  background:#17212e;border-radius:50%;position:relative;touch-action:none;
+}
+.xbox-stick i{
+  position:absolute;left:50%;top:50%;width:40%;height:40%;border-radius:50%;
+  background:#b8c7d7;pointer-events:none;translate:-50% -50%;
+}
+#xbox-rotate{display:none;margin:0;text-align:center;font-size:12px;color:#dbe9f4}
+@media (orientation:portrait){
+  #xbox-rotate{display:block}
+  #xbox-pad{--button-size:clamp(23px,7vw,35px);--stick-size:clamp(48px,17vw,72px)}
+  .xbox-controls{gap:8px}
+  .xbox-side{gap:4px}
+}
 </style>
 </head>
 <body>
@@ -360,30 +394,38 @@ body:not(.wheel-mode) #app{padding-top:calc(max(8px,env(safe-area-inset-top)) + 
     </div>
 
   <section id="xbox-pad" aria-label="Xbox 360 layout">
-    <div class="xbox-row">
-      <button type="button" data-xbox-button="xboxLB">LB</button>
+    <p id="xbox-rotate">Turn your phone sideways for the landscape layout.</p>
+    <div class="xbox-shoulders">
       <button type="button" data-xbox-button="xboxLT">LT</button>
       <button type="button" data-xbox-button="xboxRT">RT</button>
+    </div>
+    <div class="xbox-top">
+      <button type="button" data-xbox-button="xboxLB">LB</button>
+      <div class="xbox-center">
+        <button type="button" id="xbox-back">Back</button>
+        <button type="button" data-xbox-button="plus">Start</button>
+      </div>
       <button type="button" data-xbox-button="xboxRB">RB</button>
     </div>
-    <div class="xbox-row">
-      <div id="xbox-stick" aria-label="Left analog stick"><i id="xbox-stick-knob"></i></div>
-      <div class="xbox-cluster" aria-label="D-pad">
-        <button type="button" class="top" data-xbox-button="up" aria-label="Up">↑</button>
-        <button type="button" class="left" data-xbox-button="left" aria-label="Left">←</button>
-        <button type="button" class="right" data-xbox-button="right" aria-label="Right">→</button>
-        <button type="button" class="bottom" data-xbox-button="down" aria-label="Down">↓</button>
+    <div class="xbox-controls">
+      <div class="xbox-side">
+        <div id="xbox-stick" class="xbox-stick" aria-label="Left analog stick"><i></i></div>
+        <div class="xbox-cluster xbox-dpad" aria-label="D-pad">
+          <button type="button" class="top" data-xbox-button="up" aria-label="Up">↑</button>
+          <button type="button" class="left" data-xbox-button="left" aria-label="Left">←</button>
+          <button type="button" class="right" data-xbox-button="right" aria-label="Right">→</button>
+          <button type="button" class="bottom" data-xbox-button="down" aria-label="Down">↓</button>
+        </div>
       </div>
-      <div class="xbox-cluster" aria-label="Face buttons">
-        <button type="button" class="top" data-xbox-button="xboxY">Y</button>
-        <button type="button" class="left" data-xbox-button="xboxX">X</button>
-        <button type="button" class="right" data-xbox-button="xboxB">B</button>
-        <button type="button" class="bottom" data-xbox-button="xboxA">A</button>
+      <div class="xbox-side">
+        <div id="xbox-right-stick" class="xbox-stick" aria-label="Right analog stick, N64 C buttons"><i></i></div>
+        <div class="xbox-cluster xbox-face" aria-label="Face buttons">
+          <button type="button" class="top" data-xbox-button="xboxY">Y</button>
+          <button type="button" class="left" data-xbox-button="xboxX">X</button>
+          <button type="button" class="right" data-xbox-button="xboxB">B</button>
+          <button type="button" class="bottom" data-xbox-button="xboxA">A</button>
+        </div>
       </div>
-    </div>
-    <div class="xbox-row">
-      <button type="button" id="xbox-back">Back to games</button>
-      <button type="button" data-xbox-button="plus">Start</button>
     </div>
   </section>
   </div>

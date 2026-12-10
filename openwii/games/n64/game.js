@@ -68,7 +68,7 @@ const remote = new GameLink({
     if (active && command.type === 'xbox-stick') {
       const axis = value => Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0;
       player.xbox = command.enabled === true
-        ? { x: axis(command.x), y: axis(command.y), at: performance.now() } : null;
+        ? { x: axis(command.x), y: axis(command.y), rx: axis(command.rx), ry: axis(command.ry), at: performance.now() } : null;
     }
     if (command.type === 'buttons') {
       player.buttons = command.buttons || {};
@@ -225,7 +225,7 @@ function frame(now) {
       if (debugVisible) steering.push('P' + (slot + 1) + ': ' + state + ' ' + percent + '%');
     }
     const buttonsLive = !document.hidden && now - player.lastButtons < 650;
-    if (!buttonsLive && !player.sent.size) return;
+    if (!buttonsLive && !xboxLive && !player.sent.size) return;
     const mapping = xbox ? xboxButtons : wiiButtons;
     let digital = 0;
     if (buttonsLive) {
@@ -234,9 +234,14 @@ function frame(now) {
       }
     }
     for (const id of buttonIds) send(slot, id, (digital >> id) & 1);
-    for (const [name, id] of xboxCButtons) {
-      send(slot, id, xbox && buttonsLive && player.buttons[name] === true ? 32767 : 0);
-    }
+    const rightX = xboxLive ? xbox.rx : 0;
+    const rightY = xboxLive ? xbox.ry : 0;
+    const rightAxes = [rightX, -rightX, rightY, -rightY];
+    rightAxes.forEach((axis, index) => {
+      const id = 20 + index;
+      const pressed = xbox && buttonsLive && xboxCButtons.some(([name, input]) => input === id && player.buttons[name] === true);
+      send(slot, id, pressed ? 32767 : Math.max(0, Math.round(axis * 32767)));
+    });
   });
   if (debugVisible) debugOutput.textContent += '\n' + steering.join(' · ');
   if (refreshStatus) {
