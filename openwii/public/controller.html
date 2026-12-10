@@ -270,8 +270,9 @@ body.wheel-mode::before {content:'';position:fixed;inset:0;background:#10141c;po
 .n64-mode .dp.r::before {content:none;}
 #pointer-tools{display:flex;justify-content:center;gap:5px;margin:4px 0}
 #pointer-tools button{border:1px solid #708193;border-radius:5px;background:#dce7f1;color:#152635;font:600 10px system-ui;padding:2px 4px;min-height:28px;touch-action:manipulation}
-#layout-xbox,#xbox-pad{display:none}
-.n64-mode #layout-xbox{display:block;margin:4px auto;font:600 11px system-ui}
+#xbox-pad,.wheel-mode:not(.n64-mode) #layout-xbox{display:none}
+#layout-xbox{display:block;margin:4px auto;font:600 11px system-ui;min-height:28px}
+#layout-xbox[aria-pressed="true"]{outline:2px solid #2679b0}
 .xbox-mode #remote{display:none}
 .xbox-mode #xbox-pad{display:grid;align-content:center;gap:8px;margin:auto;width:min(460px,100%);padding:11px;border-radius:18px;background:#263341;color:white;touch-action:none}
 #xbox-pad button{min-height:32px;min-width:34px;border:1px solid #637083;border-radius:8px;background:#36475b;color:white;font-weight:700;touch-action:none}
@@ -335,7 +336,7 @@ body.wheel-mode::before {content:'';position:fixed;inset:0;background:#10141c;po
         <button type="button" id="pointer-center">Center</button>
         <button type="button" id="pointer-debug">Debug</button>
       </div>
-      <button type="button" id="layout-xbox">Xbox 360 layout</button>
+      <button type="button" id="layout-xbox" aria-pressed="false">Xbox 360 layout</button>
       <div id="leds" class="seek"><i></i><i></i><i></i><i></i></div>
     </div>
 

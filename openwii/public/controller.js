@@ -35,6 +35,9 @@ let gameConnected = false;
 let wheelMode = false;
 let n64Mode = false;
 let xboxMode = false;
+const layoutKey = 'openwii.n64.controllerLayout';
+let preferXbox = false;
+try { preferXbox = localStorage.getItem(layoutKey) === 'xbox'; } catch { /* Optional preference. */ }
 let xboxPointer = null;
 let xboxX = 0, xboxY = 0;
 let wheelModeUntil = 0;
@@ -503,7 +506,8 @@ function setWheelMode(on, n64 = false) {
     clearWheelButtons();
     n64Mode = n64;
     document.body.classList.toggle('n64-mode', n64);
-    if (!n64) setXboxMode(false);
+    setXboxMode(n64 && preferXbox);
+    renderLayoutSwitch();
   }
   if (wheelMode === on) return;
   clearWheelButtons(); wheelMode = on;
@@ -542,8 +546,20 @@ function setXboxMode(on) {
   document.body.classList.toggle('xbox-mode', on);
   sendXboxStick();
 }
-$('layout-xbox').addEventListener('click', () => { if (n64Mode) setXboxMode(true); });
-$('layout-wii').addEventListener('click', () => setXboxMode(false));
+const xboxLayoutButton = $('layout-xbox');
+function renderLayoutSwitch() {
+  xboxLayoutButton.setAttribute('aria-pressed', String(preferXbox));
+  xboxLayoutButton.textContent = preferXbox && !n64Mode ? 'Xbox 360 selected for N64' : 'Xbox 360 layout';
+}
+function selectLayout(useXbox) {
+  preferXbox = useXbox;
+  try { localStorage.setItem(layoutKey, useXbox ? 'xbox' : 'wii'); } catch { /* Optional preference. */ }
+  setXboxMode(n64Mode && preferXbox);
+  renderLayoutSwitch();
+}
+xboxLayoutButton.addEventListener('click', () => selectLayout(n64Mode || !preferXbox));
+$('layout-wii').addEventListener('click', () => selectLayout(false));
+renderLayoutSwitch();
 $('xbox-back').addEventListener('click', () => {
   setXboxMode(false);
   socket.emit('command', { type: 'home' });
