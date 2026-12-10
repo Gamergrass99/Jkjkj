@@ -502,15 +502,14 @@ window.visualViewport?.addEventListener('resize', layoutWheelRemote);
 window.addEventListener('orientationchange', () => { if (wheelMode) clearWheelButtons(); layoutWheelRemote(); });
 screen.orientation?.addEventListener('change', () => { if (wheelMode) clearWheelButtons(); layoutWheelRemote(); });
 function setWheelMode(on, n64 = false) {
-  if (n64Mode !== n64) {
-    clearWheelButtons();
-    n64Mode = n64;
-    document.body.classList.toggle('n64-mode', n64);
-    setXboxMode(n64 && preferXbox);
-    renderLayoutSwitch();
-  }
+  const profileChanged = n64Mode !== n64;
+  if (profileChanged || wheelMode !== on) clearWheelButtons();
+  n64Mode = n64;
+  document.body.classList.toggle('n64-mode', n64);
+  setXboxMode(preferXbox && (!on || n64));
+  if (profileChanged && n64 && xboxMode) sendXboxStick();
   if (wheelMode === on) return;
-  clearWheelButtons(); wheelMode = on;
+  wheelMode = on;
   document.body.classList.toggle('wheel-mode', on);
   document.documentElement.classList.toggle('wheel-mode', on);
   els.sheet.classList.remove('open');
@@ -544,37 +543,36 @@ function setXboxMode(on) {
   clearWheelButtons();
   xboxMode = on;
   document.body.classList.toggle('xbox-mode', on);
+  renderLayoutSwitch();
   sendXboxStick();
 }
 const xboxLayoutButton = $('layout-xbox');
 function renderLayoutSwitch() {
-  xboxLayoutButton.setAttribute('aria-pressed', String(preferXbox));
-  xboxLayoutButton.textContent = preferXbox && !n64Mode ? 'Xbox 360 selected for N64' : 'Xbox 360 layout';
+  xboxLayoutButton.setAttribute('aria-pressed', String(xboxMode));
+  $('layout-wii').setAttribute('aria-pressed', String(!xboxMode));
 }
 function selectLayout(useXbox) {
   preferXbox = useXbox;
   try { localStorage.setItem(layoutKey, useXbox ? 'xbox' : 'wii'); } catch { /* Optional preference. */ }
-  setXboxMode(n64Mode && preferXbox);
+  setXboxMode(preferXbox && (!wheelMode || n64Mode));
   renderLayoutSwitch();
 }
-xboxLayoutButton.addEventListener('click', () => selectLayout(n64Mode || !preferXbox));
+xboxLayoutButton.addEventListener('click', () => selectLayout(true));
 $('layout-wii').addEventListener('click', () => selectLayout(false));
+setXboxMode(preferXbox);
 renderLayoutSwitch();
 $('xbox-back').addEventListener('click', () => {
-  setXboxMode(false);
-  socket.emit('command', { type: 'home' });
+  if (n64Mode) socket.emit('command', { type: 'home' });
+  else socket.emit('command', { type: 'button', button: 'B' });
 });
 function moveXboxStick(event) {
   if (!xboxMode || event.pointerId !== xboxPointer) return;
   const bounds = xboxStick.getBoundingClientRect();
   const dx = (event.clientX - (bounds.left + bounds.width / 2)) / (bounds.width * 0.36);
   const dy = (event.clientY - (bounds.top + bounds.height / 2)) / (bounds.height * 0.36);
-  // Undo the phone canvas rotation so screen right maps to stick right.
-  const angle = parseFloat(document.body.style.getPropertyValue('--remote-angle')) || 0;
-  const radians = -angle * Math.PI / 180;
   const scale = Math.max(1, Math.hypot(dx, dy));
-  xboxX = (dx * Math.cos(radians) - dy * Math.sin(radians)) / scale;
-  xboxY = (dx * Math.sin(radians) + dy * Math.cos(radians)) / scale;
+  xboxX = dx / scale;
+  xboxY = dy / scale;
   $('xbox-stick-knob').style.transform = `translate(${xboxX * 25}px, ${xboxY * 25}px)`;
   sendXboxStick();
 }
@@ -595,6 +593,14 @@ const wheelBindings = [[els.btnA, 'A'], [els.btnB, 'B'], [els.btn1, '1'], [els.b
   ...Array.from(document.querySelectorAll('[data-xbox-button]'), el => [el, el.dataset.xboxButton])];
 for (const [el, button] of wheelBindings) {
   el.addEventListener('pointerdown', e => {
+    if (el.dataset.xboxButton && xboxMode && !wheelMode) {
+      if (button === 'xboxA' || button === 'xboxB') {
+        socket.emit('command', { type: 'button', button: button === 'xboxA' ? 'A' : 'B' });
+      } else if (['up', 'down', 'left', 'right'].includes(button)) {
+        socket.emit('command', { type: 'menu-direction', direction: button });
+      }
+      return;
+    }
     if (!wheelMode || (!!el.dataset.xboxButton !== xboxMode) || (button === 'plus' && !n64Mode)) return;
     e.preventDefault(); el.setPointerCapture(e.pointerId);
     heldPointers.set(e.pointerId, button); heldButtons[button] = true;
