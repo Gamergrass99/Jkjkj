@@ -333,12 +333,38 @@ body:not(.wheel-mode) #app{padding-top:calc(max(8px,env(safe-area-inset-top)) + 
   .xbox-controls{gap:8px}
   .xbox-side{gap:4px}
 }
+#watch-pad,#watch-touch{display:none}
+.watch-mode #layout-switch,.watch-mode #remote,.watch-mode #xbox-pad,.watch-mode #wheel-guide{display:none}
+body.watch-mode #app{
+  position:fixed;inset:0;width:100%;height:100%;padding:0;transform:none;
+}
+.watch-mode #watch-pad{
+  display:grid;align-content:center;gap:4px;margin:auto;width:min(78%,302px);
+  text-align:center;
+}
+#watch-status{margin:0;color:#c0d9f2;font-size:11px;line-height:1.25;min-height:14px}
+.watch-grid,.watch-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+#watch-pad button,.watch-mode #gate button{
+  min-width:0;border:1px solid #67798d;border-radius:10px;
+  background:#293a4b;color:#fff;font:700 12px system-ui;
+}
+#watch-pad button{min-height:clamp(32px,17dvh,52px);padding:1px}
+#watch-pad .watch-tools button{min-height:28px;font-size:10px}
+#watch-pad [data-watch-primary]{background:#22674d}
+#watch-pad button:active{background:#48647e}
+.watch-mode #gate{padding:15px}
+.watch-mode #gate .card{width:min(86%,240px);padding:12px 8px;border-radius:21px}
+.watch-mode #gate h1{font-size:15px}
+.watch-mode #gate p{font-size:11px;margin:0 0 7px}
+.watch-mode #gate button{min-height:31px;margin:2px auto;padding:2px 8px}
+.watch-mode #watch-touch{display:block}
 </style>
 </head>
 <body>
 <div id="layout-switch" role="group" aria-label="Controller layout">
   <button type="button" id="layout-wii" aria-pressed="true">Wii Remote</button>
   <button type="button" id="layout-xbox" aria-pressed="false">Xbox 360</button>
+  <button type="button" id="layout-watch">Watch</button>
 </div>
 <div id="app">
 <div id="wheel-guide">MARIO KART · Hold sideways</div>
@@ -428,13 +454,29 @@ body:not(.wheel-mode) #app{padding-top:calc(max(8px,env(safe-area-inset-top)) + 
       </div>
     </div>
   </section>
+  <section id="watch-pad" aria-label="Watch remote">
+    <p id="watch-status" role="status">Connecting…</p>
+    <div class="watch-grid">
+      <button type="button" data-watch-menu="left" data-watch-game="watchLeft" aria-label="Left">◀</button>
+      <button type="button" data-watch-menu="A" data-watch-game="2" data-watch-primary>A</button>
+      <button type="button" data-watch-menu="right" data-watch-game="watchRight" aria-label="Right">▶</button>
+      <button type="button" data-watch-menu="up" data-watch-game="A">↑</button>
+      <button type="button" data-watch-menu="B" data-watch-game="1">B</button>
+      <button type="button" data-watch-menu="down" data-watch-game="B">↓</button>
+    </div>
+    <div class="watch-tools">
+      <button type="button" id="watch-center">Center</button>
+      <button type="button" id="watch-middle">Back</button>
+      <button type="button" id="watch-layout-exit">Phone</button>
+    </div>
+  </section>
   </div>
-
   <div id="gate">
     <div class="card">
       <h1>🕹 Wake the remote</h1>
       <p>Grant motion access, then hold the phone however feels natural and point it at the screen.</p>
       <button id="enable">Enable motion sensors</button>
+      <button type="button" id="watch-touch">Use touch only</button>
     </div>
   </div>
 

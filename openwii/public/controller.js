@@ -35,6 +35,7 @@ let gameConnected = false;
 let wheelMode = false;
 let n64Mode = false;
 let xboxMode = false;
+let watchMode = false;
 const layoutKey = 'openwii.n64.controllerLayout';
 let preferXbox = false;
 try { preferXbox = localStorage.getItem(layoutKey) === 'xbox'; } catch { /* Optional preference. */ }
@@ -109,6 +110,7 @@ function setNet(text, state) {
   els.dotNet.className = `dot ${state || ''}`;
   els.power.classList.toggle('err', state === 'err');
   els.power.classList.toggle('linked', state !== 'err' && gameConnected);
+  updateWatchStatus();
 }
 
 function syncLeds() {
@@ -145,6 +147,7 @@ socket.on('slot', ({ slot }) => {
   els.player.textContent = `P${slot + 1}`;
   els.player.classList.remove('hide');
   syncLeds();
+  updateWatchStatus();
 });
 socket.on('slot-denied', ({ max }) => {
   setNet(`all ${max} player slots are full`, 'err');
@@ -421,7 +424,8 @@ els.enable.addEventListener('click', async () => {
     buzz([10, 40, 18]);
     speakerTalk(400);
     keepAwake();
-    lockUpright();
+    if (!watchMode) lockUpright();
+    updateWatchStatus();
     // Zero the mapping the moment the sword goes live.
     socket.emit('command', { type: 'calibrate' });
   } catch (err) {
@@ -504,10 +508,12 @@ function setWheelMode(on, n64 = false) {
   if (profileChanged || wheelMode !== on) clearWheelButtons();
   n64Mode = n64;
   document.body.classList.toggle('n64-mode', n64);
-  setXboxMode(preferXbox && (!on || n64));
+  setXboxMode(!watchMode && preferXbox && (!on || n64));
   if (profileChanged && n64 && xboxMode) sendXboxStick();
-  if (wheelMode === on) return;
+  const modeChanged = wheelMode !== on;
   wheelMode = on;
+  updateWatchButtons();
+  if (!modeChanged) return;
   document.body.classList.toggle('wheel-mode', on);
   document.documentElement.classList.toggle('wheel-mode', on);
   els.sheet.classList.remove('open');
@@ -555,7 +561,7 @@ function renderLayoutSwitch() {
 function selectLayout(useXbox) {
   preferXbox = useXbox;
   try { localStorage.setItem(layoutKey, useXbox ? 'xbox' : 'wii'); } catch { /* Optional preference. */ }
-  setXboxMode(preferXbox && (!wheelMode || n64Mode));
+  setXboxMode(!watchMode && preferXbox && (!wheelMode || n64Mode));
   renderLayoutSwitch();
 }
 xboxLayoutButton.addEventListener('click', async () => {
@@ -609,6 +615,94 @@ for (const stick of xboxSticks) {
     });
   }
 }
+
+const watchButtons = Array.from(document.querySelectorAll('[data-watch-menu]'));
+const watchLabels = { '2': 'Gas', '1': 'Brake', A: 'Drift', B: 'Item' };
+const kartWatchButtons = { watchLeft: 'left', watchRight: 'right', B: 'right' };
+const watchDirections = new Set(['up', 'down', 'left', 'right']);
+
+function updateWatchStatus() {
+  const status = $('watch-status');
+  if (!gameConnected || playerSlot === null) {
+    status.textContent = els.net.textContent;
+    return;
+  }
+  const motionStatus = !streaming ? 'Touch controls'
+    : sensorEvents > 0 ? 'Motion on' : 'Waiting for sensors';
+  status.textContent = `P${playerSlot + 1} · ${motionStatus}`;
+}
+function updateWatchButtons() {
+  for (const button of watchButtons) {
+    const key = wheelMode || n64Mode ? button.dataset.watchGame : button.dataset.watchMenu;
+    const label = wheelMode || n64Mode ? watchLabels[key] : ({ up: '↑', down: '↓', A: 'A', B: 'B' })[key];
+    if (label) button.textContent = label;
+  }
+  $('watch-middle').textContent = n64Mode ? 'Pause' : wheelMode ? 'Home' : 'Back';
+}
+function setWatchMode(on) {
+  if (watchMode === on) return;
+  clearWheelButtons();
+  watchMode = on;
+  document.body.classList.toggle('watch-mode', on);
+  setXboxMode(!on && preferXbox && (!wheelMode || n64Mode));
+  updateWatchStatus();
+  updateWatchButtons();
+}
+function watchCommand(button) {
+  socket.emit('command', { type: 'button', button, pressed: true });
+}
+
+for (const el of watchButtons) {
+  el.addEventListener('pointerdown', event => {
+    if (!watchMode) return;
+    event.preventDefault();
+    const menu = el.dataset.watchMenu;
+    if (!wheelMode) {
+      if (watchDirections.has(menu)) socket.emit('command', { type: 'menu-direction', direction: menu });
+      else watchCommand(menu);
+      return;
+    }
+    const gameButton = el.dataset.watchGame;
+    const button = n64Mode ? gameButton : kartWatchButtons[gameButton] || gameButton;
+    el.setPointerCapture(event.pointerId);
+    heldPointers.set(event.pointerId, button);
+    heldButtons[button] = true;
+    watchCommand(button);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    el.addEventListener(type, event => {
+      const button = heldPointers.get(event.pointerId);
+      if (!button) return;
+      heldPointers.delete(event.pointerId);
+      if ([...heldPointers.values()].includes(button)) return;
+      heldButtons[button] = false;
+      socket.emit('command', { type: 'button-up', button });
+    });
+  }
+}
+$('layout-watch').addEventListener('click', () => setWatchMode(true));
+$('watch-layout-exit').addEventListener('click', () => setWatchMode(false));
+$('watch-touch').addEventListener('click', () => {
+  els.gate.classList.add('hide');
+  keepAwake();
+  updateWatchStatus();
+});
+$('watch-center').addEventListener('click', () => {
+  if (!streaming) els.gate.classList.remove('hide');
+  else socket.emit('command', { type: 'recentre' });
+});
+$('watch-middle').addEventListener('click', () => {
+  if (!n64Mode) {
+    if (wheelMode) socket.emit('command', { type: 'home' });
+    else watchCommand('B');
+  } else {
+    watchCommand('plus');
+    setTimeout(() => socket.emit('command', { type: 'button-up', button: 'plus' }), 80);
+  }
+});
+const watchAgent = /Wear OS|Galaxy Watch|\bSM-R[89]\d{2}\b/i.test(navigator.userAgent);
+const watchScreen = matchMedia('(max-width: 480px) and (max-height: 480px) and (min-aspect-ratio: 3/4) and (max-aspect-ratio: 4/3)').matches;
+setWatchMode(watchAgent || watchScreen || new URLSearchParams(location.search).get('watch') === '1');
 
 const wheelBindings = [[els.btnA, 'A'], [els.btnB, 'B'], [els.btn1, '1'], [els.btn2, '2'], [els.btnPlus, 'plus'],
   [document.querySelector('.dp.u'), 'up'], [document.querySelector('.dp.d'), 'down'],
@@ -701,6 +795,7 @@ function updateDiagnostics(now, elapsed) {
   els.hz.textContent = `${sentHz} Hz`;
   els.rates.textContent = `sensor ${sensorHz} Hz · sent ${sentHz} Hz · ${transportName()} · ${source}`;
 
+  if (watchMode) updateWatchStatus();
   if (!streaming) return;
   if (sensorEvents === 0 && now - enabledAt > 3500) {
     // The generic-sensor path reports its own, more specific errors; don't

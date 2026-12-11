@@ -78,11 +78,12 @@ const remote = new GameLink({
       const button = command.button;
       const mapping = player.xbox ? XBOX_BUTTONS : BUTTONS;
       const analog = player.xbox && Object.hasOwn(XBOX_C_BUTTONS, button);
-      if (!analog && !Object.hasOwn(mapping, button)) return;
+      const watchSteering = button === 'watchLeft' || button === 'watchRight';
+      if (!analog && !watchSteering && !Object.hasOwn(mapping, button)) return;
       const pressed = command.type === 'button' && command.pressed !== false;
       player.buttons = { ...player.buttons, [button]: pressed };
       player.lastButtons = performance.now();
-      if (!document.hidden) {
+      if (!watchSteering && !document.hidden) {
         if (analog) send(slot, XBOX_C_BUTTONS[button], pressed ? 32767 : 0);
         else {
           const id = mapping[button];
@@ -208,9 +209,14 @@ function frame(now) {
     if (refreshStatus && live) connected.push('P' + (slot + 1) + (player.wheel.armed ? ' ready' : ' level phone'));
     const xbox = player.xbox;
     const xboxLive = xbox && !document.hidden && now - xbox.at < 500;
+    const buttonsLive = !document.hidden && now - player.lastButtons < 650;
+    const touchLeft = buttonsLive && player.buttons.watchLeft === true;
+    const touchRight = buttonsLive && player.buttons.watchRight === true;
+    const inputSteer = touchLeft || touchRight ? Number(touchRight) - Number(touchLeft)
+      : motion && !document.hidden ? steer * sensitivity.valueAsNumber / 100 : 0;
     const inputs = xbox
       ? steeringInputs(xboxLive ? xbox.x : 0)
-      : steeringInputs(motion && !document.hidden ? steer : 0, sensitivity.valueAsNumber / 100);
+      : steeringInputs(inputSteer);
     for (const [id, value] of Object.entries(inputs)) send(slot, Number(id), value);
     const y = xboxLive ? xbox.y * 32767 : 0;
     send(slot, 18, Math.max(0, Math.round(y)));
@@ -224,7 +230,6 @@ function frame(now) {
       if (meter.value !== percent) meter.value = percent;
       if (debugVisible) steering.push('P' + (slot + 1) + ': ' + state + ' ' + percent + '%');
     }
-    const buttonsLive = !document.hidden && now - player.lastButtons < 650;
     if (!buttonsLive && !xboxLive && !player.sent.size) return;
     const mapping = xbox ? xboxButtons : wiiButtons;
     let digital = 0;
