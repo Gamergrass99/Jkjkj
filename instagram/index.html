@@ -73,10 +73,10 @@ button.lane{cursor:pointer;font-weight:550}
 .lane.keyrow button:hover{color:var(--violet)}
 #focusCard{margin-top:16px;padding:16px;background:#f5f6fb;border-radius:12px;overflow-wrap:anywhere}
 #focusCard p{white-space:pre-wrap;max-height:136px;overflow:auto;font-size:14px;color:#39445d}
-#facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(103px,1fr));gap:10px;margin:12px 0}
-#facts b{font-size:16px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(103px,1fr));gap:10px;margin:12px 0}
+.facts b{font-size:16px}
 #focusCard .row{align-items:baseline}
-#detailsInfo{font-size:13px;color:#494e6b;line-height:1.9}
+.detailsInfo{font-size:13px;color:#494e6b;line-height:1.9}
 #dashHead{margin-top:20px}
 #dashHead nav,#panel nav{gap:8px}
 #dashHead label{font-size:13px;color:#57607b}
@@ -150,6 +150,31 @@ body.viewing #notice{margin:0 0 12px;font-size:14px}
 }
 @media(max-width:375px){#introNav button{padding:7px 5px;font-size:12px}#demo svg{display:none}.brand{font-size:16px}#introNav{gap:2px}#empty p{font-size:13px}}
 @media print{.top,#dropOverlay,#guide{display:none!important}}
+button.groupLine{width:100%;text-align:left;border:0;padding:5px 8px;margin:1px 0}
+button.groupLine:hover,button.groupLine:focus-visible{background:#f1efff;color:#5038ab;outline-offset:-3px}
+.groupLine small{font-weight:400}
+#chartHelp{margin-top:10px}
+#postDialog{border:0;border-radius:20px;width:min(94vw,660px);max-height:90dvh;padding:0;color:#191935;box-shadow:0 28px 90px #18103c44;overflow-wrap:anywhere}
+#postDialog::backdrop{background:#1713326b;backdrop-filter:blur(3px)}
+#postDialog .dialogHead{position:sticky;top:0;background:white;padding:14px 22px;border-bottom:1px solid #e9e8f5;flex-wrap:nowrap}
+#postDialog .dialogHead b{color:#5537b6;font-size:14px}
+#closePost{width:34px;height:34px;background:#f5f4fa;border-radius:50%;border:0;flex:none}
+#postChoice{padding:16px 22px 0;display:grid;grid-template-columns:auto 1fr auto;gap:9px;align-items:center}
+#postChoice select{min-width:0;width:100%;text-overflow:ellipsis}
+#postChoice button{padding:8px 12px}
+#postBody{padding:20px 22px}
+#postBody .row{align-items:flex-start}
+#postBody h3{margin:0;flex:1 1 230px;line-height:1.3;font-size:22px;letter-spacing:-.6px}
+#postBody a{border-radius:9px;background:#633cda;color:white;padding:9px 14px;font-size:14px}
+#postBody a:hover{background:#4d2bbc;text-decoration:none}
+.externalIcon{width:15px;height:15px;vertical-align:-2px;margin-left:3px}
+#postBody .detailsInfo{margin:8px 0 14px}
+#postBody .facts{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#postBody .facts div{padding:12px;background:#f6f6fc;border-radius:10px}
+#postBody .facts small{display:block;font-size:12px}
+#postBody .facts b{font-size:17px}
+#postBody p{white-space:pre-wrap;color:#414760;font-size:14px}
+@media(max-width:540px){#postBody .facts{grid-template-columns:repeat(2,minmax(0,1fr))}#postBody{padding:16px}#postChoice{padding:12px 16px 0}#postBody a{text-align:center;width:100%}}
 </style>
 <header><div class="top">
 <div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#643ce4"/><path d="M9 25v-6m6 6V11m6 14V15m6 10V8" stroke="white" stroke-width="3.4" stroke-linecap="round"/></svg>Reel Library <span id="mode" hidden>Demo</span></div>
@@ -232,6 +257,7 @@ body.viewing #notice{margin:0 0 12px;font-size:14px}
 <nav><label for="metric">Compare by</label><select id="metric"></select><button id="print">Print / PDF</button></nav>
 </div>
 <div id="report"></div>
+<small id="chartHelp">Select a bar to see the posts behind it and open them on Instagram.</small>
 <div id="dual">
 <section class="pane">
 <div class="row"><h3>By publication date</h3><nav>
@@ -246,6 +272,15 @@ body.viewing #notice{margin:0 0 12px;font-size:14px}
 <div id="breakdown"></div><small id="groupInfo"></small>
 </section>
 </div>
+<dialog id="postDialog" aria-labelledby="postContext">
+<div class="row dialogHead"><b id="postContext"></b><button id="closePost" aria-label="Close post details" autofocus>✕</button></div>
+<div id="postChoice" hidden>
+<button id="previousPost" aria-label="Previous post">←</button>
+<select id="postPicker" aria-label="Choose a matching post"></select>
+<button id="nextPost" aria-label="Next post">→</button>
+</div>
+<div id="postBody" aria-live="polite"></div>
+</dialog>
 <section id="panel">
 <div class="row"><div><h2>Compare posts</h2><small>Each column has its own scale. Select a heading to rank or a post to see its details.</small></div>
 <nav><select id="limit" aria-label="Number of ranked posts"><option value="10">Top 10</option><option value="25">Top 25</option><option value="100">Top 100</option><option value="0">All posts</option></select></nav></div>
@@ -310,7 +345,7 @@ function normalize(o){
  const code=match?.[2]||clean(get('shortcode','code'));
  if(!/^[a-zA-Z0-9_-]{1,64}$/.test(code))return;
  const t=clean(get('producttype','mediaproducttype'))+' '+clean(get('type','mediatype'));
- const kind=/clips|reel/i.test(t)||match?.[1].startsWith('reel')?'Reel':/sidecar|carousel/i.test(t)?'Carousel':/image|photo/i.test(t)?'Photo':/video|igtv/i.test(t)?'Video':'Post';
+ const kind=/clips|reel/i.test(t)||/^reel/i.test(match?.[1])?'Reel':/sidecar|carousel/i.test(t)?'Carousel':/image|photo/i.test(t)?'Photo':/video|igtv/i.test(t)?'Video':'Post';
  const url='https://www.instagram.com/'+(kind==='Reel'?'reel':'p')+'/'+code+'/';
  const caption=clean(get('caption','description','fullcaption')||o.caption?.text||o.edge_media_to_caption?.edges?.[0]?.node?.text);
  let title=clean(get('title'))||caption.split(/[\r\n]/)[0]||kind+' '+code;
@@ -383,13 +418,17 @@ function byGroup(fn,k,mode){
    map.get(label).push(r)
   }
  }
- return [...map].map(([name,rows])=>({name,...aggregate(rows,k,mode)}))
+ return [...map].map(([name,rows])=>({name,rows,...aggregate(rows,k,mode)}))
 }
 function drawGroups(k,mode){
  const dim=$('dimension').value;
  let groups=byGroup(r=>dim==='tags'?r.tags.toLowerCase().split(/\s+/):[r[dim]],k,mode).sort((a,b)=>(b.value??-1)-(a.value??-1)||b.n-a.n);
  let max=highest(groups.map(g=>g.value));
- $('breakdown').innerHTML=groups.slice(0,100).map(g=>'<div class="groupLine"><span title="'+esc(g.name)+'">'+esc(g.name)+'<small>'+g.n+' / '+g.size+' posts</small></span>'+bar(g.value,max,k)+'<b>'+metricValue(g.value,k)+'</b></div>').join('')||'<div class="muted">No group data. Try another breakdown.</div>';
+ $('breakdown').innerHTML=groups.slice(0,100).map(g=>'<button class="groupLine" aria-haspopup="dialog"><span title="'+esc(g.name)+'">'+esc(g.name)+'<small>'+g.n+' / '+g.size+' posts</small></span>'+bar(g.value,max,k)+'<b>'+metricValue(g.value,k)+'</b></button>').join('')||'<div class="muted">No group data. Try another breakdown.</div>';
+ $('breakdown').querySelectorAll('button').forEach((button,i)=>{
+  const group=groups[i];
+  button.onclick=()=>openPosts(group.rows,group.name,k);
+ });
  $('groupInfo').textContent=(groups.length>100?'Top 100 · ':'')+(k==='posts'?'Posts':(mode==='sum'?'Total':mode==='average'?'Average':'Median')+' '+metricNames[k].toLowerCase())+' · reporting / total posts'+(dim==='tags'?' · tags may overlap':'');
 }
 function bucket(date,period){
@@ -430,7 +469,7 @@ function drawTime(k,mode){
  groups.forEach((g,i)=>{
   const x=L+step*(i+.5),v=g.value;
   const label=g.name+' · '+mode+' '+metricNames[k].toLowerCase()+' '+metricValue(v,k)+' · '+g.n+' of '+g.size+' posts reported';
-  svg+='<g tabindex="0" aria-label="'+esc(label)+'" data-index="'+i+'"><title>'+esc(label)+'</title><rect x="'+(x-step/2)+'" y="0" width="'+step+'" height="'+B+'" fill="transparent"/>';
+  svg+='<g role="button" aria-haspopup="dialog" tabindex="0" aria-label="'+esc(label)+'" data-index="'+i+'"><title>'+esc(label)+'</title><rect x="'+(x-step/2)+'" y="0" width="'+step+'" height="'+B+'" fill="transparent"/>';
   if(v==null)svg+='<text x="'+x+'" y="'+(B-6)+'" text-anchor="middle">–</text>';
   else{
    const h=Math.max(1.5,B-y(v));
@@ -445,18 +484,66 @@ function drawTime(k,mode){
  });
  target.innerHTML=svg+'</svg>';
  for(const el of target.querySelectorAll('g')){
-  el.onpointerenter=el.onfocus=el.onclick=()=>info.textContent=el.getAttribute('aria-label');
+  const group=groups[Number(el.dataset.index)];
+  el.onpointerenter=el.onfocus=()=>info.textContent=el.getAttribute('aria-label');
+  el.onclick=()=>openPosts(group.rows,(period==='week'?'Week of ':'')+group.name,k);
+  el.onkeydown=e=>{
+   if(e.key==='Enter'||e.key===' '){e.preventDefault();el.onclick()}
+  };
   el.onblur=()=>info.textContent=base;
  }
  target.onpointerleave=()=>info.textContent=base;
+}
+function postDetails(r){
+ const detail=[r.owner?'@'+r.owner:'',r.kind,r.code,r.weekday,r.date,r.time?r.time+' UTC':'',r.artist?'Artist · '+r.artist:'',r.song?'Track · '+r.song:'',r.partner?'Paid partnership · '+r.partner:''].filter(Boolean);
+ const link=sample?'<small>Demo post · no live link</small>':'<a href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">Open on Instagram<svg class="externalIcon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 16 4M6 4h10v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>';
+ return '<div class="row"><h3>'+esc(r.title)+'</h3>'+link+'</div><div class="detailsInfo">'+esc(detail.join('  ·  '))+'</div><div class="facts">'+metrics.map(k=>'<div><small>'+metricNames[k]+'</small><b>'+metricValue(r[k],k)+'</b></div>').join('')+'</div><p>'+esc(r.caption||'No caption')+'</p><small>'+esc(r.caption.includes(r.tags)?'':r.tags)+'</small>';
 }
 function showPost(r){
  const box=$('focusCard');box.hidden=!r;if(!r){box.replaceChildren();return}
  focused=r.code;
  for(const lane of $('board').querySelectorAll('button.lane'))lane.setAttribute('aria-pressed',String(lane.dataset.code===r.code));
- const detail=[r.owner?'@'+r.owner:'',r.kind,r.code,r.weekday,r.date,r.time?r.time+' UTC':'',r.artist?'Artist · '+r.artist:'',r.song?'Track · '+r.song:'',r.partner?'Paid partnership · '+r.partner:''].filter(Boolean);
- box.innerHTML='<div class="row"><h3>'+esc(r.title)+'</h3>'+(sample?'': '<a href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">Open on Instagram ↗</a>')+'</div><div id="detailsInfo">'+esc(detail.join('  ·  '))+'</div><div id="facts">'+metrics.map(k=>'<div><small>'+metricNames[k]+'</small><b>'+metricValue(r[k],k)+'</b></div>').join('')+'</div><p>'+esc(r.caption||'No caption')+'</p><small>'+esc(r.caption.includes(r.tags)?'':r.tags)+'</small>';
+ box.innerHTML=postDetails(r);
 }
+const postDialog=$('postDialog'),picker=$('postPicker');
+function openPosts(matches,context,k){
+ const rows=[...matches].sort((a,b)=>(b[k]??-1)-(a[k]??-1)||b.date.localeCompare(a.date));
+ $('postChoice').hidden=rows.length===1;
+ picker.replaceChildren();
+ const choices=document.createDocumentFragment();
+ for(const [index,r] of rows.entries()){
+  const metric=k==='posts'?(r.date||r.kind):isRate(k)?metricNames[k]+' · '+metricValue(r[k],k):metricValue(r[k],k)+(k==='duration'?'':' '+metricNames[k].toLowerCase());
+  choices.append(new Option((index+1)+'. '+metric+' · '+r.title,r.code));
+ }
+ picker.append(choices);
+ function select(index){
+  if(index<0||index>=rows.length)return;
+  picker.selectedIndex=index;
+  $('postContext').textContent=context+(rows.length>1?' · '+(index+1)+' of '+rows.length+' posts':'');
+  $('previousPost').disabled=index===0;
+  $('nextPost').disabled=index===rows.length-1;
+  $('postBody').innerHTML=postDetails(rows[index]);
+  postDialog.scrollTop=0;
+ }
+ picker.onchange=()=>select(picker.selectedIndex);
+ $('previousPost').onclick=()=>select(picker.selectedIndex-1);
+ $('nextPost').onclick=()=>select(picker.selectedIndex+1);
+ select(0);
+ postDialog.showModal();
+}
+$('closePost').onclick=()=>postDialog.close();
+postDialog.onclick=e=>{
+ if(e.target!==postDialog)return;
+ const rect=postDialog.getBoundingClientRect();
+ if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)postDialog.close();
+};
+postDialog.onclose=()=>{
+ if(postDialog.open)return;
+ picker.onchange=$('previousPost').onclick=$('nextPost').onclick=null;
+ picker.replaceChildren();
+ $('postBody').replaceChildren();
+ $('postContext').textContent='';
+};
 function drawBoard(k,visible){
  let limit=Number($('limit').value)||filtered.length;
  chartRows=filtered.slice().sort((a,b)=>k==='date'?b.date.localeCompare(a.date):(b[k]??-1)-(a[k]??-1)||b.date.localeCompare(a.date)).slice(0,limit);
@@ -468,8 +555,9 @@ function drawBoard(k,visible){
 $('board').onclick=e=>{
  const btn=e.target.closest('button');if(!btn)return;
  if(btn.dataset.rank){$('metric').value=btn.dataset.rank;focused='';$('board').scrollTop=0;dashboard();return}
- showPost(items.get(btn.dataset.code));
- if($('focusCard').getBoundingClientRect().bottom>innerHeight)$('focusCard').scrollIntoView({block:'nearest'});
+ const post=items.get(btn.dataset.code);
+ showPost(post);
+ openPosts([post],post.kind+' details',activeMetric);
 };
 function dashboard(){
  if(!items.size){$('timeInfo').textContent=$('groupInfo').textContent='';activeMetric='';chartRows=[];focused='';$('metric').replaceChildren();$('aggregate').value='average';$('dimension').value='tags';$('period').value='auto';$('limit').value='10';for(const id of ['timeline','board','focusCard','report','breakdown'])$(id).replaceChildren();return}
