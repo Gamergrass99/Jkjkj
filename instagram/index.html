@@ -154,6 +154,19 @@ button.groupLine{width:100%;text-align:left;border:0;padding:5px 8px;margin:1px 
 button.groupLine:hover,button.groupLine:focus-visible{background:#f1efff;color:#5038ab;outline-offset:-3px}
 .groupLine small{font-weight:400}
 #chartHelp{margin-top:10px}
+#chartTabs{display:flex;border-radius:10px;padding:3px;background:#f0eff8;gap:3px}
+#chartTabs button{background:transparent;border:0;padding:6px 12px;font-size:13px;color:#5e6177;border-radius:7px}
+#chartTabs [aria-pressed=true]{background:white;color:#5735c4;box-shadow:0 1px 4px #24174522}
+#singleChart{margin:12px 0 8px}
+#singleChart button{display:grid;width:100%;grid-template-columns:minmax(0,1.25fr) minmax(40px,1fr) minmax(59px,auto);align-items:center;gap:14px;text-align:left;padding:7px 8px;border:0;background:transparent;font-size:13px}
+#singleChart button:hover,#singleChart button:focus-visible{background:#f1efff;color:#5038ab;outline-offset:-2px}
+#singleChart .track{height:10px;margin:0}
+#singleChart button>b{text-align:right}
+#singleChart small{font-weight:400}
+#postPages button{padding:4px 10px;font-size:13px}
+#postPages{gap:6px}
+#postPages nav{gap:5px}
+@media(max-width:540px){#singleChart button{gap:8px;grid-template-columns:minmax(0,1.6fr) minmax(36px,1fr) minmax(45px,auto);padding:8px 2px}#singleChart small{font-size:11px}}
 #postDialog{border:0;border-radius:20px;width:min(94vw,660px);max-height:90dvh;padding:0;color:#191935;box-shadow:0 28px 90px #18103c44;overflow-wrap:anywhere}
 #postDialog::backdrop{background:#1713326b;backdrop-filter:blur(3px)}
 #postDialog .dialogHead{position:sticky;top:0;background:white;padding:14px 22px;border-bottom:1px solid #e9e8f5;flex-wrap:nowrap}
@@ -254,18 +267,19 @@ button.groupLine:hover,button.groupLine:focus-visible{background:#f1efff;color:#
 <div id="dashboard">
 <div id="dashHead" class="row">
 <h2 id="heading">Performance overview</h2>
-<nav><label for="metric">Compare by</label><select id="metric"></select><button id="print">Print / PDF</button></nav>
+<nav><label for="metric">Compare by</label><select id="metric"></select><select id="aggregate" aria-label="Calculation for grouped bars" title="Calculation for grouped bars"><option value="average">Average</option><option value="median">Median</option><option value="sum">Total</option></select><button id="print">Print / PDF</button></nav>
 </div>
 <div id="report"></div>
 <small id="chartHelp">Select a bar to see the posts behind it and open them on Instagram.</small>
 <div id="dual">
 <section class="pane">
-<div class="row"><h3>By publication date</h3><nav>
-<select id="aggregate" aria-label="Calculation"><option value="average">Average</option><option value="median">Median</option><option value="sum">Total</option></select>
-<select id="period" aria-label="Publication interval"><option value="auto">Auto</option><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option><option value="year">Year</option></select>
+<div class="row"><div id="chartTabs" role="group" aria-label="Chart view"><button id="byPost" aria-pressed="true">By post</button><button id="byDate" aria-pressed="false">By date</button></div><nav>
+<select id="period" aria-label="Publication interval" hidden><option value="auto">Auto</option><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option><option value="year">Year</option></select>
 </nav></div>
-<div id="timeline"></div>
-<small id="timeInfo"></small>
+<div id="singleChart" aria-label="Individual posts"></div>
+<div id="postPages" class="row"><small id="postRange" aria-live="polite"></small><nav><button id="earlierBars" aria-label="Previous chart page">←</button><button id="laterBars" aria-label="Next chart page">→</button></nav></div>
+<div id="timeline" hidden></div>
+<small id="timeInfo" hidden></small>
 </section>
 <section class="pane">
 <div class="row"><h3>Breakdown</h3><select id="dimension" aria-label="Group posts by"><option value="tags">Hashtag</option><option value="kind">Format</option><option value="owner">Account</option><option value="weekday">Weekday</option><option value="hour">Hour (UTC)</option><option value="length">Duration</option><option value="song">Audio</option><option value="artist">Artist</option><option value="partner">Paid partnership</option></select></div>
@@ -438,6 +452,41 @@ function bucket(date,period){
  if(period==='month')return date.slice(0,7);
  let d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return d.toISOString().slice(0,10)
 }
+let barsPage=0;
+const pageSize=5;
+function drawSingle(k){
+ const chart=$('singleChart');
+ const max=highest(filtered.map(r=>r[k]));
+ barsPage=Math.min(barsPage,Math.max(0,Math.ceil(filtered.length/pageSize)-1));
+ const start=barsPage*pageSize;
+ const rows=filtered.slice(start,start+pageSize);
+ chart.replaceChildren();
+ for(const post of rows){
+  const btn=document.createElement('button');
+  const meta=[post.kind,post.date,post.time].filter(Boolean).join(' · ');
+  btn.setAttribute('aria-haspopup','dialog');
+  btn.title=post.title;
+  btn.innerHTML='<span class="postName"><b>'+esc(post.title)+'</b><small>'+esc(meta)+'</small></span>'+
+   bar(post[k],max,k)+'<b>'+metricValue(post[k],k)+'</b>';
+  btn.onclick=()=>openPosts([post],post.kind+' details',k);
+  chart.append(btn);
+ }
+ $('postRange').textContent=rows.length?metricNames[k]+' · '+(start+1)+'–'+(start+rows.length)+' of '+filtered.length:'No matching posts';
+ $('earlierBars').disabled=!start;
+ $('laterBars').disabled=start+rows.length>=filtered.length;
+}
+function setView(single){
+ $('byPost').setAttribute('aria-pressed',String(single));
+ $('byDate').setAttribute('aria-pressed',String(!single));
+ $('singleChart').hidden=$('postPages').hidden=!single;
+ $('timeline').hidden=$('timeInfo').hidden=$('period').hidden=single;
+ if(single)drawSingle(activeMetric);
+ else drawTime(activeMetric,activeMetric==='posts'?'sum':$('aggregate').value);
+}
+$('byPost').onclick=()=>setView(true);
+$('byDate').onclick=()=>setView(false);
+$('earlierBars').onclick=()=>{barsPage--;drawSingle(activeMetric)};
+$('laterBars').onclick=()=>{barsPage++;drawSingle(activeMetric)};
 function drawTime(k,mode){
  const target=$('timeline'),info=$('timeInfo');
  const dates=filtered.map(r=>r.date).filter(Boolean).sort();
@@ -560,6 +609,11 @@ $('board').onclick=e=>{
  openPosts([post],post.kind+' details',activeMetric);
 };
 function dashboard(){
+ if(!items.size){
+  $('singleChart').replaceChildren();
+  $('postRange').textContent='';
+  $('byPost').setAttribute('aria-pressed','true');
+ }
  if(!items.size){$('timeInfo').textContent=$('groupInfo').textContent='';activeMetric='';chartRows=[];focused='';$('metric').replaceChildren();$('aggregate').value='average';$('dimension').value='tags';$('period').value='auto';$('limit').value='10';for(const id of ['timeline','board','focusCard','report','breakdown'])$(id).replaceChildren();return}
  const visible=metrics.filter(k=>filtered.some(r=>r[k]!=null));
  if(!visible.length)visible.push(...countFields);
@@ -579,7 +633,10 @@ function dashboard(){
  const mode=isCount?'sum':$('aggregate').value;
  const summary=isCount?[['Posts',filtered.length],['Publishing days',new Set(dates).size]]:[['Reported',values.length+' / '+filtered.length],['Average',metricValue(average(values),k)],['Median',metricValue(median(values),k)],['Highest',metricValue(values.length?highest(values):null,k)]];
  $('report').innerHTML='<span>'+range+'</span>'+summary.map(([a,b])=>'<span>'+a+' <b>'+b+'</b></span>').join('');
- drawTime(k,mode);drawGroups(k,mode);drawBoard(isCount?'date':k,visible);
+ $('byPost').disabled=isCount;
+ $('byPost').title=isCount?'Choose a post metric to compare individual posts':'';
+ setView(!isCount&&$('byPost').getAttribute('aria-pressed')==='true');
+ drawGroups(k,mode);drawBoard(isCount?'date':k,visible);
 }
 for(const id of ['metric','period','dimension','aggregate','limit'])$(id).onchange=()=>{if(id==='metric'){focused='';$('board').scrollTop=0}dashboard()};
 $('clearFilters').onclick=()=>{resetFilters();render()};
@@ -596,6 +653,7 @@ function resetFilters(){
  $('sort').value='date';page=0;
 }
 function render(){
+ barsPage=0;
  const active=items.size>0;
  document.body.classList.toggle('viewing',active);
  $('landing').hidden=$('introNav').hidden=active;$('mode').hidden=!sample;$('empty').hidden=active;$('library').hidden=$('actions').hidden=!active;
