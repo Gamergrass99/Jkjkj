@@ -1,0 +1,17 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'dev.motion.receiver'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'dev.motion.receiver'
+        minSdk 23
+        targetSdk 34
+        versionCode 2
+        versionName "0.2"
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
